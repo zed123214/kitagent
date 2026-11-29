@@ -9,7 +9,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5C542" alt="MIT License" /></a>
   <a href="docs/kubernetes-sandbox.md"><img src="https://img.shields.io/badge/K8s%20M2-442%2F442-326CE5" alt="Kubernetes 沙箱 M2 验收 442/442" /></a>
-  <a href="benchmarks/harness_pair/"><img src="https://img.shields.io/badge/Checkpoint%20resume-3%2F3-087F5B" alt="工具结果返回后崩溃，Graph 恢复 3/3" /></a>
+  <a href="benchmarks/harness_pair/workspace-restart.md"><img src="https://img.shields.io/badge/Checkpoint%20resume-6%2F6-087F5B" alt="工具已返回时，Graph 从检查点恢复并完成任务 6/6" /></a>
 </p>
 
 **中文** · [English](README.en.md)
@@ -257,19 +257,18 @@ Web 网关持续连接 Core，刷新浏览器后可以继续观察正在执行�
 
 ## 📊 工程实测
 
-### Core 崩溃后，同一个任务能接着跑吗？
+### Core 崩溃后，怎样接着完成任务？
 
-用 `deepseek-flash` 修复 3 个 SQL 查询，Loop 与 Graph + SQLite 使用相同的任务、工具和调用预算，共运行 **24 次**。下表统计原任务完成且通过隐藏用例的次数。
+在 24 次 SQL 修复试验中，Loop 新开会话读取保留的工作区，Graph + SQLite 从检查点续跑原任务。两组使用相同的三个任务和 `deepseek-flash`，调用预算从崩溃前累计。任务完成要求运行成功且 SQL 通过隐藏用例。
 
-| Core 退出时机 | Loop | Graph + SQLite |
+| Core 退出时机 | Loop 新会话接手工作区 | Graph 从原检查点恢复 |
 | --- | --- | --- |
-| 正常运行 | 6/6 完成 | 6/6 完成 |
-| 文件已写，工具已返回，模型尚未继续 | 0/3 完成 | **3/3 从原任务恢复并完成校验** |
-| 文件已写，工具尚未返回 | 0/3 完成 | **3/3 挂起**，标记 `outcome_unknown` |
+| 文件已写，工具已返回 | 5/6 完成，恢复后额外编辑 2 次 | **6/6 完成**，无需再次写入 |
+| 文件已写，工具尚未返回 | **6/6 完成**，每次只读文件并检查公开样例 | 6/6 挂起为 `outcome_unknown`，等待确认写入结果 |
 
-12 次故障注入中，最终文件全部通过隐藏用例，每次只写入一次。最后一行里，文件内容已经正确，但工具执行结果尚未确认，Graph 因此暂停任务，避免重复写入。
+工具已返回时，Graph 的恢复阶段比新 Loop 会话平均少用 **1,463 个 token**（输入与输出合计），少花 **4.44 秒**（含 Core 重启）。工具尚未返回时，新 Loop 会话能用保留下来的 SQL 文件和公开样例重新验证结果。
 
-[查看实验配置、原始数据和复跑命令 →](benchmarks/harness_pair/)
+[实验方法、逐次数据与复跑命令 →](benchmarks/harness_pair/workspace-restart.md)
 
 ### Kubernetes 沙箱验收
 
