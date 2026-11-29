@@ -8,6 +8,8 @@
   <a href="https://github.com/zed123214/kitagent/actions/workflows/ci.yml"><img src="https://github.com/zed123214/kitagent/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5C542" alt="MIT License" /></a>
+  <a href="docs/kubernetes-sandbox.md"><img src="https://img.shields.io/badge/K8s%20M2-442%2F442-326CE5" alt="Kubernetes 沙箱 M2 验收 442/442" /></a>
+  <a href="benchmarks/harness_pair/"><img src="https://img.shields.io/badge/Checkpoint%20resume-3%2F3-087F5B" alt="工具结果返回后崩溃，Graph 恢复 3/3" /></a>
 </p>
 
 **中文** · [English](README.en.md)
@@ -255,11 +257,27 @@ Web 网关持续连接 Core，刷新浏览器后可以继续观察正在执行�
 
 ## 📊 工程实测
 
+### Core 崩溃后，同一个任务能接着跑吗？
+
+用 `deepseek-flash` 修复 3 个 SQL 查询，Loop 与 Graph + SQLite 使用相同的任务、工具和调用预算，共运行 **24 次**。下表统计原任务完成且通过隐藏用例的次数。
+
+| Core 退出时机 | Loop | Graph + SQLite |
+| --- | --- | --- |
+| 正常运行 | 6/6 完成 | 6/6 完成 |
+| 文件已写，工具已返回，模型尚未继续 | 0/3 完成 | **3/3 从原任务恢复并完成校验** |
+| 文件已写，工具尚未返回 | 0/3 完成 | **3/3 挂起**，标记 `outcome_unknown` |
+
+12 次故障注入中，最终文件全部通过隐藏用例，每次只写入一次。最后一行里，文件内容已经正确，但工具执行结果尚未确认，Graph 因此暂停任务，避免重复写入。
+
+[查看实验配置、原始数据和复跑命令 →](benchmarks/harness_pair/)
+
+### Kubernetes 沙箱验收
+
 2026-09-09，在 **单节点 kind / Kubernetes v1.36.4 / Cilium 1.20.1** 环境完成沙箱验收，使用离线 Provider 与预加载镜像。
 
 | 验证项 | 结果 |
 | --- | --- |
-| **真实集群验收** | M1 **13/13**，M2 **442/442**，覆盖 12 类实验。 |
+| **集群验收** | M1 **13/13**，M2 **442/442**，覆盖 12 类实验。 |
 | **并发会话隔离** | **20** 个 Session，**200** 次跨会话读写探测，泄漏 **0**。 |
 | **创建与回收** | **100/100** 完成，最终资源残留 **0**。 |
 | **沙箱冷启动** | 到 Ready 的 p95 为 **3.52 s**，30 个样本、串行采样。 |

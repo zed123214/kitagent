@@ -8,6 +8,8 @@
   <a href="https://github.com/zed123214/kitagent/actions/workflows/ci.yml"><img src="https://github.com/zed123214/kitagent/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5C542" alt="MIT License" /></a>
+  <a href="docs/kubernetes-sandbox.md"><img src="https://img.shields.io/badge/K8s%20M2-442%2F442-326CE5" alt="Kubernetes sandbox M2 acceptance: 442/442" /></a>
+  <a href="benchmarks/harness_pair/"><img src="https://img.shields.io/badge/Checkpoint%20resume-3%2F3-087F5B" alt="Graph resumed 3/3 runs after the tool returned" /></a>
 </p>
 
 [中文](README.md) · **English**
@@ -261,11 +263,27 @@ Use **Local** tools for development, or enable **Kubernetes Sandbox** to create 
 
 ## 📊 Measured Results
 
+### Can a run continue after the Core process crashes?
+
+Loop and Graph + SQLite used `deepseek-flash` to repair the same three SQL queries with identical tools and call budgets across **24 runs**. Completion required the original run to finish and its query to pass the hidden tests.
+
+| When Core exited | Loop | Graph + SQLite |
+| --- | --- | --- |
+| No crash | 6/6 completed | 6/6 completed |
+| After the write tool returned, before the next model call | 0/3 completed | **3/3 resumed the original run and finished verification** |
+| After the file write, before the tool returned | 0/3 completed | **3/3 suspended** with `outcome_unknown` |
+
+All 12 crash trials produced a query that passed the hidden tests, with exactly one write per run. In the last row, the file was already correct, but the tool had yet to confirm the write. Graph suspended the run to avoid repeating it.
+
+[Experiment setup, raw results, and reproduction commands →](benchmarks/harness_pair/)
+
+### Kubernetes sandbox validation
+
 Sandbox validation completed on **September 9, 2026**, using **single-node kind / Kubernetes v1.36.4 / Cilium 1.20.1**, an offline provider, and preloaded images.
 
 | Check | Result |
 | --- | --- |
-| **Live-cluster validation** | M1 **13/13**, M2 **442/442**, across 12 experiment categories. |
+| **Cluster acceptance** | M1 **13/13**, M2 **442/442**, across 12 experiment categories. |
 | **Concurrent session isolation** | **20** sessions, **200** cross-session read/write probes, **0** leaks. |
 | **Creation and cleanup** | **100/100** completed, **0** resources left at the end. |
 | **Sandbox cold start** | **3.52 s** p95 to Ready, 30 serial samples. |
