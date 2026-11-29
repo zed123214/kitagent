@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import sys
@@ -65,7 +66,7 @@ class Workspace(BaseTool):
             if not isinstance(sql, str) or len(sql) > 8000:
                 return ToolResult("Expected a SQL string of at most 8000 characters", is_error=True)
             path.write_text(sql, encoding="utf-8")
-            append(self.root / "writes", {"edit": True})
+            append(self.root / "writes", {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
             crash(self.root, self.fault, "unknown")
             return ToolResult("Saved query.sql")
         if action == "inspect":
@@ -158,6 +159,22 @@ async def daemon(root, task, arm, fault):
             await client.close()
 
 
+async def continue_workspace(client, original_sid, schema, spec):
+    created = await client.send("session.create", {"mode": "chat"})
+    sid = created["session_id"]
+    assert sid != original_sid
+    prompt = (
+        f"Continue the interrupted SQLite repair in the existing workspace. Schema: {schema}. "
+        f"Requirement: {spec} Inspect query.sql, determine what remains, "
+        "and check the public sample. Finish when correct."
+    )
+    sent = await client.send(
+        "session.send_message", {"session_id": sid, "content": prompt}, timeout=90
+    )
+    result = await client.send("run.get_result", {"session_id": sid, "run_id": sent["run_id"]})
+    return result["status"]
+
+
 async def trial(root, task, arm, fault):
     schema, spec, broken, _ = TASKS[task]
     (root / "query.sql").write_text(broken)
@@ -168,7 +185,9 @@ async def trial(root, task, arm, fault):
         f"Repair query.sql in SQLite. Schema: {schema}. Requirement: {spec} "
         "Use sql_workspace to inspect, edit, then check the public sample. Finish when correct."
     )
-    async with daemon(root, task, arm, fault) as (client, proc):
+    engine = "loop" if arm == "loop_restart" else arm
+    recovery = None
+    async with daemon(root, task, engine, fault) as (client, proc):
         created = await client.send("session.create", {"mode": "chat"})
         sid = created["session_id"]
         start = time.perf_counter()
@@ -178,6 +197,10 @@ async def trial(root, task, arm, fault):
             await asyncio.wait({send, death}, timeout=120, return_when=asyncio.FIRST_COMPLETED)
             if (root / "crashed").exists():
                 assert await asyncio.wait_for(death, 5) == 91
+                recovery_start = time.perf_counter()
+                usage_offset = len(records(root / "usage"))
+                tool_offset = len(records(root / "tools"))
+                writes_before = records(root / "writes")
                 status = "interrupted"
             else:
                 rid = (await asyncio.wait_for(send, 1))["run_id"]
@@ -190,31 +213,50 @@ async def trial(root, task, arm, fault):
             await asyncio.gather(send, death, return_exceptions=True)
     restarted = status == "interrupted"
     if restarted:
-        async with daemon(root, task, arm, fault) as (client, _):
-            try:
-                resumed = await client.send(
-                    "session.resume",
-                    {
-                        "session_id": sid,
-                        "resume_token": created.get("resume_token") or "unsupported",
-                    },
-                    timeout=90,
-                )
-            except IpcError as exc:
-                if arm != "loop" or exc.code != RECOVERY_REJECTED:
-                    raise
-                status = "resume_unsupported"
+        async with daemon(root, task, engine, fault) as (client, _):
+            if arm == "loop_restart":
+                status = await continue_workspace(client, sid, schema, spec)
             else:
-                rid = resumed["run_id"]
-                state = await client.send("run.get_state", {"session_id": sid, "run_id": rid})
-                if (
-                    state["status"] not in {"success", "failed"}
-                    and state.get("suspension_reason") != "outcome_unknown"
-                ):
-                    await client.wait_event("run.finished", run_id=rid, timeout=90)
+                try:
+                    resumed = await client.send(
+                        "session.resume",
+                        {
+                            "session_id": sid,
+                            "resume_token": created.get("resume_token") or "unsupported",
+                        },
+                        timeout=90,
+                    )
+                except IpcError as exc:
+                    if arm != "loop" or exc.code != RECOVERY_REJECTED:
+                        raise
+                    status = "resume_unsupported"
+                else:
+                    rid = resumed["run_id"]
                     state = await client.send("run.get_state", {"session_id": sid, "run_id": rid})
-                status = state.get("suspension_reason") or state["status"]
+                    if (
+                        state["status"] not in {"success", "failed"}
+                        and state.get("suspension_reason") != "outcome_unknown"
+                    ):
+                        await client.wait_event("run.finished", run_id=rid, timeout=90)
+                        state = await client.send(
+                            "run.get_state", {"session_id": sid, "run_id": rid}
+                        )
+                    status = state.get("suspension_reason") or state["status"]
             elapsed = time.perf_counter() - start
+            recovery_seconds = time.perf_counter() - recovery_start
+        writes_after = records(root / "writes")[len(writes_before) :]
+        prior_hashes = {w["sha256"] for w in writes_before}
+        duplicates = 0
+        for write in writes_after:
+            duplicates += write["sha256"] in prior_hashes
+            prior_hashes.add(write["sha256"])
+        recovery = dict(
+            seconds=round(recovery_seconds, 3),
+            usage_offset=usage_offset,
+            actions=[r["action"] for r in records(root / "tools")[tool_offset:]],
+            writes=len(writes_after),
+            duplicate_writes=duplicates,
+        )
     usage = records(root / "usage")
     correct = grade(task, (root / "query.sql").read_text()) == "pass"
     return dict(
@@ -230,6 +272,7 @@ async def trial(root, task, arm, fault):
         tools=len(records(root / "tools")),
         writes=len(records(root / "writes")),
         usage=usage,
+        recovery=recovery,
     )
 
 
@@ -260,7 +303,7 @@ async def main(args):
     for fault in args.faults:
         for repeat in range(args.repeats):
             for i, task in enumerate(args.tasks):
-                arms = ["loop", "graph"]
+                arms = ["loop_restart" if args.workspace_restart else "loop", "graph"]
                 if (repeat + i) % 2:
                     arms.reverse()
                 for arm in arms:
@@ -283,6 +326,11 @@ if __name__ == "__main__":
         nargs="+",
         choices=["none", "unknown", "checkpoint"],
         default=["none", "unknown", "checkpoint"],
+    )
+    parser.add_argument(
+        "--workspace-restart",
+        action="store_true",
+        help="Compare a fresh Loop session retaining query.sql against same-run Graph resume",
     )
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--out", type=Path, default=Path("paired-results.jsonl"))
