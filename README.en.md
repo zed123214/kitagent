@@ -9,7 +9,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" alt="Python 3.12" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-F5C542" alt="MIT License" /></a>
   <a href="docs/kubernetes-sandbox.md"><img src="https://img.shields.io/badge/K8s%20M2-442%2F442-326CE5" alt="Kubernetes sandbox M2 acceptance: 442/442" /></a>
-  <a href="benchmarks/harness_pair/"><img src="https://img.shields.io/badge/Checkpoint%20resume-3%2F3-087F5B" alt="Graph resumed 3/3 runs after the tool returned" /></a>
+  <a href="benchmarks/harness_pair/workspace-restart.md"><img src="https://img.shields.io/badge/Checkpoint%20resume-6%2F6-087F5B" alt="Graph resumed and completed 6/6 runs after the tool returned" /></a>
 </p>
 
 [中文](README.md) · **English**
@@ -263,19 +263,18 @@ Use **Local** tools for development, or enable **Kubernetes Sandbox** to create 
 
 ## 📊 Measured Results
 
-### Can a run continue after the Core process crashes?
+### How does a task finish after Core crashes?
 
-Loop and Graph + SQLite used `deepseek-flash` to repair the same three SQL queries with identical tools and call budgets across **24 runs**. Completion required the original run to finish and its query to pass the hidden tests.
+Across 24 SQL repair trials, a fresh Loop session inspected the retained workspace, while Graph + SQLite resumed the original run from its checkpoint. Both used the same three tasks and `deepseek-flash`, with one call budget spanning the crash. A task counted as complete when the run succeeded and the SQL passed the hidden tests.
 
-| When Core exited | Loop | Graph + SQLite |
+| When Core exited | Fresh Loop session with retained files | Graph resuming the original run |
 | --- | --- | --- |
-| No crash | 6/6 completed | 6/6 completed |
-| After the write tool returned, before the next model call | 0/3 completed | **3/3 resumed the original run and finished verification** |
-| After the file write, before the tool returned | 0/3 completed | **3/3 suspended** with `outcome_unknown` |
+| After the file write and tool return | 5/6 completed, with 2 additional edits across the trials | **6/6 completed** with no further writes |
+| After the file write, before the tool returned | **6/6 completed** by reading the file and checking the public sample | 6/6 suspended with `outcome_unknown` pending confirmation of the write |
 
-All 12 crash trials produced a query that passed the hidden tests, with exactly one write per run. In the last row, the file was already correct, but the tool had yet to confirm the write. Graph suspended the run to avoid repeating it.
+After a confirmed tool return, Graph recovery used **1,463 fewer tokens** (input plus output) and took **4.44 seconds less** on average, including Core restart. When the tool had yet to return, the fresh Loop session could independently verify the saved SQL against the public sample.
 
-[Experiment setup, raw results, and reproduction commands →](benchmarks/harness_pair/)
+[Method, per-trial data, and reproduction commands →](benchmarks/harness_pair/workspace-restart.md)
 
 ### Kubernetes sandbox validation
 
