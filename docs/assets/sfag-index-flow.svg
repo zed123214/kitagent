@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="330" viewBox="0 0 800 330" role="img">
+<title>重复索引如何进入稀疏注意力梯度</title>
+<rect width="800" height="330" fill="#fff"/>
+<text x="4" y="30" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="28" font-weight="700" text-anchor="start" fill="#15334E">同一个 key 出现两次，梯度也要累计两次</text>
+<text x="4" y="58" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#526777">单个 query 示意，独立 Value、无 RoPE</text>
+<line x1="4" y1="75" x2="794" y2="75" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="none"/>
+<text x="5" y="105" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="650" text-anchor="start" fill="#15334E">稀疏索引</text>
+<text x="272" y="105" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="650" text-anchor="start" fill="#15334E">按 key 统计频数</text>
+<text x="555" y="105" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="650" text-anchor="start" fill="#15334E">按频数加权</text>
+<rect x="5" y="121" width="51" height="40" rx="3" fill="#22668A"/>
+<text x="30" y="149" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="middle" fill="#fff">2</text>
+<rect x="62" y="121" width="51" height="40" rx="3" fill="#087D79"/>
+<text x="87" y="149" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="middle" fill="#fff">7</text>
+<rect x="119" y="121" width="51" height="40" rx="3" fill="#087D79"/>
+<text x="144" y="149" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="middle" fill="#fff">7</text>
+<line x1="190" y1="142" x2="242" y2="142" stroke="#526777" stroke-width="2" stroke-dasharray="none"/>
+<path d="M240,137 l7,5 -7,5" fill="none" stroke="#526777" stroke-width="2"/>
+<line x1="485" y1="142" x2="526" y2="142" stroke="#526777" stroke-width="2" stroke-dasharray="none"/>
+<path d="M524,137 l7,5 -7,5" fill="none" stroke="#526777" stroke-width="2"/>
+<text x="272" y="139" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="650" text-anchor="start" fill="#22668A">key 2   × 1</text>
+<text x="272" y="165" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="20" font-weight="650" text-anchor="start" fill="#087D79">key 7   × 2</text>
+<text x="555" y="141" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="22" font-weight="650" text-anchor="start" fill="#15334E">W = count × P</text>
+<text x="555" y="166" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#526777">P 为单次出现的注意力权重</text>
+<line x1="4" y1="185" x2="794" y2="185" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="none"/>
+<rect x="4" y="202" width="240" height="108" rx="3" fill="#E9F2F4"/>
+<rect x="4" y="202" width="240" height="4" rx="0" fill="#22668A"/>
+<text x="16" y="232" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#22668A">AIC</text>
+<text x="16" y="260" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="650" text-anchor="start" fill="#15334E">算矩阵乘积</text>
+<text x="16" y="287" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#526777">QKᵀ,  dOut Vᵀ</text>
+<line x1="247" y1="256" x2="267" y2="256" stroke="#526777" stroke-width="2" stroke-dasharray="none"/>
+<path d="M265,251 l7,5 -7,5" fill="none" stroke="#526777" stroke-width="2"/>
+<rect x="276" y="202" width="231" height="108" rx="3" fill="#E5F3EF"/>
+<rect x="276" y="202" width="231" height="4" rx="0" fill="#087D79"/>
+<text x="288" y="232" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#087D79">AIV</text>
+<text x="288" y="260" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="650" text-anchor="start" fill="#15334E">生成梯度系数</text>
+<text x="288" y="287" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#526777">计算 W、G，发布就绪信号</text>
+<line x1="510" y1="256" x2="530" y2="256" stroke="#526777" stroke-width="2" stroke-dasharray="none"/>
+<path d="M528,251 l7,5 -7,5" fill="none" stroke="#526777" stroke-width="2"/>
+<rect x="538" y="202" width="256" height="108" rx="3" fill="#E9F2F4"/>
+<rect x="538" y="202" width="256" height="4" rx="0" fill="#22668A"/>
+<text x="550" y="232" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#22668A">AIC</text>
+<text x="550" y="260" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="650" text-anchor="start" fill="#15334E">累加梯度</text>
+<text x="550" y="287" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#526777">dQ,  dK,  dV</text>
+</svg>

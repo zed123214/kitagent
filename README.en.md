@@ -115,7 +115,25 @@ Sparse Attention backward computes `dQ / dK / dV` alongside index processing, co
 
 **Separate computation and coordination.** AIC matrix cores perform matrix multiplication. AIV vector cores handle counts, coefficients, and readiness aggregation. Plot production, publication, waits, and gradient work on a timeline.
 
+![A repeated key contributes twice as AIC and AIV compute the gradients](docs/assets/sfag-index-flow.en.svg)
+
+<details>
+<summary>Device trace across five matrix and ten vector cores</summary>
+
+![Device trace across five matrix and ten vector cores](docs/assets/sfag-device-trace.en.svg)
+
+</details>
+
 **Balance all work assigned to each core.** A 512-row split of `128 / 128 / 128 / 64 / 64` also needs to account for dK / dV reductions. A short-slab core can finish last when it has more reduction work.
+
+<details>
+<summary>Inspect the measured exit times for all five cores</summary>
+
+![Inspect the measured exit times for all five cores](docs/assets/sfag-core-exits.en.svg)
+
+In capture 2, cohort 0 of the initial prototype, the last short-slab core exited 36.14 μs after the last long-slab core. The chart uses timestamps from the instrumented run. The timings below compare complete uninstrumented kernels.
+
+</details>
 
 <a id="five-tiling-demo"></a>
 

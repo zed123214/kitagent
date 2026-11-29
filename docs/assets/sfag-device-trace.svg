@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1170" height="478" viewBox="0 0 1170 478" role="img">
+<title>P5 历史样机核间依赖时间线</title>
+<rect width="1170" height="478" fill="#fff"/>
+<text x="4" y="26" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#15334E">同一组的 5 个矩阵核和 10 个向量核</text>
+<text x="4" y="51" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#526777">采样 2，第 0 组 · 设备时间（μs）</text>
+<line x1="82.0" y1="78" x2="82.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="82.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">185</text>
+<line x1="147.0" y1="78" x2="147.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="147.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">190</text>
+<line x1="212.0" y1="78" x2="212.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="212.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">195</text>
+<line x1="277.0" y1="78" x2="277.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="277.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">200</text>
+<line x1="342.0" y1="78" x2="342.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="342.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">205</text>
+<line x1="407.0" y1="78" x2="407.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="407.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">210</text>
+<line x1="472.0" y1="78" x2="472.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="472.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">215</text>
+<line x1="537.0" y1="78" x2="537.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="537.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">220</text>
+<line x1="602.0" y1="78" x2="602.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="602.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">225</text>
+<line x1="667.0" y1="78" x2="667.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="667.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">230</text>
+<line x1="732.0" y1="78" x2="732.0" y2="397" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="2 4"/>
+<text x="732.0" y="418" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="middle" fill="#526777">235</text>
+<line x1="82" y1="94" x2="771.0" y2="94" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="99" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIC 0</text>
+<rect x="82.0" y="89" width="106.34000000000009" height="10" rx="1" fill="#B74320"/>
+<rect x="189.64000000000001" y="89" width="296.65999999999997" height="10" rx="1" fill="#B74320"/>
+<rect x="544.8" y="89" width="226.20000000000005" height="10" rx="1" fill="#22668A"/>
+<line x1="82" y1="114" x2="771.0" y2="114" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="119" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIC 1</text>
+<rect x="82.0" y="109" width="151.8400000000001" height="10" rx="1" fill="#B74320"/>
+<rect x="234.87999999999988" y="109" width="298.48000000000013" height="10" rx="1" fill="#B74320"/>
+<rect x="591.86" y="109" width="179.14" height="10" rx="1" fill="#22668A"/>
+<line x1="82" y1="134" x2="771.0" y2="134" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="139" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIC 2</text>
+<rect x="240.59999999999985" y="129" width="238.94000000000034" height="10" rx="1" fill="#22668A"/>
+<rect x="548.9599999999998" y="129" width="222.0400000000002" height="10" rx="1" fill="#22668A"/>
+<line x1="82" y1="154" x2="771.0" y2="154" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="159" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIC 3</text>
+<rect x="245.79999999999993" y="149" width="240.76000000000013" height="10" rx="1" fill="#22668A"/>
+<rect x="556.2399999999999" y="149" width="214.7600000000001" height="10" rx="1" fill="#22668A"/>
+<line x1="82" y1="174" x2="771.0" y2="174" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="179" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIC 4</text>
+<rect x="82.0" y="169" width="213.98000000000013" height="10" rx="1" fill="#B74320"/>
+<rect x="297.01999999999987" y="169" width="297.43999999999994" height="10" rx="1" fill="#B74320"/>
+<rect x="630.0799999999999" y="169" width="2.8600000000000136" height="10" rx="1" fill="#68487C"/>
+<rect x="633.9800000000001" y="169" width="2.8600000000000136" height="10" rx="1" fill="#68487C"/>
+<rect x="637.8799999999999" y="169" width="3.900000000000091" height="10" rx="1" fill="#68487C"/>
+<rect x="642.8199999999998" y="169" width="2.60000000000025" height="10" rx="1" fill="#68487C"/>
+<rect x="646.2" y="169" width="2.8600000000000136" height="10" rx="1" fill="#68487C"/>
+<rect x="650.0999999999999" y="169" width="2.8599999999999" height="10" rx="1" fill="#68487C"/>
+<rect x="654.0" y="169" width="3.900000000000091" height="10" rx="1" fill="#68487C"/>
+<rect x="658.6800000000002" y="169" width="2.5999999999997954" height="10" rx="1" fill="#68487C"/>
+<rect x="706.0" y="169" width="65.0" height="10" rx="1" fill="#B74320"/>
+<line x1="82" y1="204" x2="771.0" y2="204" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="209" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 0</text>
+<rect x="82.0" y="199" width="128.95999999999984" height="10" rx="1" fill="#087D79"/>
+<circle cx="212.78000000000003" cy="204" r="3.5" fill="#15334E"/>
+<rect x="219.28000000000003" y="199" width="362.44" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="224" x2="771.0" y2="224" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="229" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 1</text>
+<rect x="82.0" y="219" width="111.0199999999999" height="10" rx="1" fill="#087D79"/>
+<circle cx="194.8400000000001" cy="224" r="3.5" fill="#15334E"/>
+<rect x="201.07999999999996" y="219" width="375.1800000000002" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="244" x2="771.0" y2="244" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="249" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 2</text>
+<rect x="82.0" y="239" width="144.29999999999993" height="10" rx="1" fill="#087D79"/>
+<circle cx="228.12000000000012" cy="244" r="3.5" fill="#15334E"/>
+<rect x="235.14000000000001" y="239" width="363.22" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="264" x2="771.0" y2="264" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="269" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 3</text>
+<rect x="82.0" y="259" width="146.37999999999988" height="10" rx="1" fill="#087D79"/>
+<circle cx="230.20000000000007" cy="264" r="3.5" fill="#15334E"/>
+<rect x="236.70000000000007" y="259" width="372.3199999999998" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="284" x2="771.0" y2="284" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="289" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 4</text>
+<rect x="82.0" y="279" width="130.5199999999999" height="10" rx="1" fill="#087D79"/>
+<circle cx="214.3400000000001" cy="284" r="3.5" fill="#15334E"/>
+<rect x="220.8400000000001" y="279" width="379.85999999999996" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="304" x2="771.0" y2="304" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="309" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 5</text>
+<rect x="82.0" y="299" width="142.4800000000001" height="10" rx="1" fill="#087D79"/>
+<circle cx="226.29999999999993" cy="304" r="3.5" fill="#15334E"/>
+<rect x="234.87999999999988" y="299" width="369.20000000000005" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="324" x2="771.0" y2="324" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="329" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 6</text>
+<rect x="82.0" y="319" width="148.45999999999984" height="10" rx="1" fill="#087D79"/>
+<circle cx="232.28000000000003" cy="324" r="3.5" fill="#15334E"/>
+<rect x="238.26000000000013" y="319" width="299.25999999999976" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="344" x2="771.0" y2="344" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="349" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 7</text>
+<rect x="82.0" y="339" width="144.81999999999982" height="10" rx="1" fill="#087D79"/>
+<circle cx="228.64000000000001" cy="344" r="3.5" fill="#15334E"/>
+<rect x="236.43999999999994" y="339" width="299.7800000000001" height="10" rx="1" fill="#83B9B4"/>
+<line x1="82" y1="364" x2="771.0" y2="364" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="369" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 8</text>
+<line x1="82" y1="384" x2="771.0" y2="384" stroke="#E9EEF0" stroke-width="1" stroke-dasharray="none"/>
+<text x="7" y="389" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="600" text-anchor="start" fill="#15334E">AIV 9</text>
+<line x1="232.28000000000003" y1="83" x2="232.28000000000003" y2="394" stroke="#087D79" stroke-width="1.3" stroke-dasharray="4 3"/>
+<circle cx="232.28000000000003" cy="74" r="9" fill="#087D79"/>
+<text x="232.28000000000003" y="79" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" text-anchor="middle" fill="white">1</text>
+<line x1="630.0799999999999" y1="83" x2="630.0799999999999" y2="394" stroke="#68487C" stroke-width="1.3" stroke-dasharray="4 3"/>
+<circle cx="630.0799999999999" cy="74" r="9" fill="#68487C"/>
+<text x="630.0799999999999" y="79" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" text-anchor="middle" fill="white">2</text>
+<line x1="662.3199999999998" y1="83" x2="662.3199999999998" y2="394" stroke="#B74320" stroke-width="1.3" stroke-dasharray="4 3"/>
+<circle cx="662.3199999999998" cy="74" r="9" fill="#B74320"/>
+<text x="662.3199999999998" y="79" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="13" font-weight="700" text-anchor="middle" fill="white">3</text>
+<line x1="805" y1="65" x2="805" y2="417" stroke="#CCD9DF" stroke-width="1" stroke-dasharray="none"/>
+<circle cx="833" cy="89" r="10" fill="#087D79"/>
+<text x="833" y="94" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="700" text-anchor="middle" fill="white">1</text>
+<text x="853" y="94" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#087D79">196.56 μs</text>
+<text x="825" y="124" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="650" text-anchor="start" fill="#15334E">最后一路系数预发布</text>
+<text x="825" y="150" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="start" fill="#526777">向量核写下本轮最后一个 PH 标记。</text>
+<circle cx="833" cy="195" r="10" fill="#68487C"/>
+<text x="833" y="200" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="700" text-anchor="middle" fill="white">2</text>
+<text x="853" y="200" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#68487C">227.16 μs</text>
+<text x="825" y="230" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="650" text-anchor="start" fill="#15334E">协调核开始检查</text>
+<text x="825" y="256" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="start" fill="#526777">间隔 30.60 μs，期间仍执行旧轮 dK/dV。</text>
+<circle cx="833" cy="301" r="10" fill="#B74320"/>
+<text x="833" y="306" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="700" text-anchor="middle" fill="white">3</text>
+<text x="853" y="306" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="23" font-weight="700" text-anchor="start" fill="#B74320">229.64 μs</text>
+<text x="825" y="336" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="19" font-weight="650" text-anchor="start" fill="#15334E">整组就绪预发布</text>
+<text x="825" y="362" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="14" font-weight="400" text-anchor="start" fill="#526777">从开始检查到该标记相隔 2.48 μs。</text>
+<rect x="4" y="444" width="18" height="11" rx="2" fill="#B74320"/>
+<text x="29" y="455" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#15334E">dK/dV</text>
+<rect x="141" y="444" width="18" height="11" rx="2" fill="#22668A"/>
+<text x="166" y="455" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#15334E">查询矩阵计算</text>
+<rect x="344" y="444" width="18" height="11" rx="2" fill="#087D79"/>
+<text x="369" y="455" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#15334E">系数计算</text>
+<rect x="521" y="444" width="18" height="11" rx="2" fill="#83B9B4"/>
+<text x="546" y="455" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#15334E">准备</text>
+<rect x="664" y="444" width="18" height="11" rx="2" fill="#68487C"/>
+<text x="689" y="455" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="16" font-weight="400" text-anchor="start" fill="#15334E">检查</text>
+<text x="826" y="444" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#526777">条带为选定 API 的起止打点。</text>
+<text x="826" y="465" font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif" font-size="15" font-weight="400" text-anchor="start" fill="#526777">空白处为未展示的区间。</text>
+</svg>
