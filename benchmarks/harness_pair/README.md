@@ -2,6 +2,8 @@
 
 在同一 KitAgent Core 上比较默认 Loop 与启用 SQLite checkpoint、工具 journal 和恢复入口的 Graph。任务是三个 SQLite 查询修复。模型看得到题意、表结构、待修文件和一个公开样例。每题另有两个模型看不到的数据集，由 Python 参考逻辑独立计算期望行序列。
 
+[追加实验：Loop 保留工作区并新开会话，能否完成中断的任务？](workspace-restart.md)
+
 ## 2026-11-29 的结果
 
 KitAgent 基线为 `1e024fe`，WSL2 Linux，CPython 3.12.13，SQLite 3.53.1，LangGraph 1.2.8，Anthropic SDK 0.109.2，真实 DeepSeek Anthropic 兼容服务，模型名固定为 `deepseek-flash`。正常条件下 3 题各跑 2 对，交替两组先后顺序；两个故障点各跑 3 对，总计 24 个 run。部分正常样本与独立故障试验在同一机器同时进行。服务端模型版本、采样和共享缓存未冻结。

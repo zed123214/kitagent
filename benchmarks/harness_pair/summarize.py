@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import median
 
 
-def summarize(paths):
+def summarize(paths, recovery_only=False):
     groups = defaultdict(list)
     pairs = defaultdict(set)
     for path in paths:
@@ -18,8 +18,36 @@ def summarize(paths):
                 raise ValueError(f"duplicate trial {key} {row['arm']}")
             pairs[key].add(row["arm"])
             groups[row["fault"], row["arm"]].append(row)
-    if not pairs or any(arms != {"loop", "graph"} for arms in pairs.values()):
+    loop_arm = "loop_restart" if any("loop_restart" in arms for arms in pairs.values()) else "loop"
+    if not pairs or any(arms != {loop_arm, "graph"} for arms in pairs.values()):
         raise ValueError("no trials or incomplete pairs")
+    if recovery_only:
+        print(
+            "| fault | engine | task+hidden | extra edits | identical edits | "
+            "mean input | mean output | mean recovery s | median recovery s |"
+        )
+        print("|---|---|---:|---:|---:|---:|---:|---:|---:|")
+        for (fault, arm), rows in sorted(groups.items()):
+            n = len(rows)
+            if not all(r["injected"] and r.get("recovery") for r in rows):
+                raise ValueError("recovery report requires measured crash trials")
+            phases = [r["recovery"] for r in rows]
+            calls = [u for r in rows for u in r["usage"][r["recovery"]["usage_offset"] :]]
+            inputs = sum(
+                u["input_tokens"] + u["cache_read_input_tokens"] + u["cache_creation_input_tokens"]
+                for u in calls
+            )
+            outputs = sum(u["output_tokens"] for u in calls)
+            times = [p["seconds"] for p in phases]
+            edits = sum(p["writes"] for p in phases)
+            identical = sum(p["duplicate_writes"] for p in phases)
+            mean_seconds = sum(times) / n
+            print(
+                f"| {fault} | {arm} | {sum(r['passed'] for r in rows)}/{n} | "
+                f"{edits} | {identical} | {inputs / n:.1f} | {outputs / n:.1f} | "
+                f"{mean_seconds:.3f} | {median(times):.3f} |"
+            )
+        return
     print(
         "| fault | engine | run+hidden | hidden | injected | writes | "
         "input | uncached* | output | median s | status |"
@@ -48,4 +76,6 @@ def summarize(paths):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("files", nargs="+", type=Path)
-    summarize(parser.parse_args().files)
+    parser.add_argument("--recovery", action="store_true", help="Only measure work after a crash")
+    args = parser.parse_args()
+    summarize(args.files, args.recovery)
