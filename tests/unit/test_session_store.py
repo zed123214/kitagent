@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from agent_runtime.core.session.model import Session
 from agent_runtime.core.session.store import SessionStore
 
@@ -63,6 +65,21 @@ def test_thread_message_roundtrip_with_tool_blocks(tmp_path: Path) -> None:
             "role": "user",
             "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}],
         },
+    ]
+
+
+@pytest.mark.parametrize(
+    "separator", ["\x85", "\u2028", "\u2029"], ids=["nel", "line", "paragraph"]
+)
+def test_read_messages_preserves_unicode_separators(tmp_path: Path, separator: str) -> None:
+    store = SessionStore(tmp_path)
+    content = f"第一行{separator}第二行"
+    store.append_message("sess-1", "user", content)
+    store.append_message("sess-1", "assistant", "收到")
+
+    assert store.read_messages("sess-1") == [
+        {"role": "user", "content": content},
+        {"role": "assistant", "content": "收到"},
     ]
 
 

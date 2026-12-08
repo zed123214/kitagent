@@ -262,24 +262,26 @@ class SessionStore:
             return []
 
         messages: list[dict[str, Any]] = []
-        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if not line:
-                continue
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                logger.warning("skip broken thread row sid=%s line=%s", sid, line_no)
-                continue
-            role = row.get("role")
-            if role not in ("user", "assistant"):
-                logger.warning(
-                    "skip unknown thread role sid=%s line=%s role=%s",
-                    sid,
-                    line_no,
-                    role,
-                )
-                continue
-            messages.append({"role": role, "content": row.get("content", "")})
+        # File iteration keeps Unicode line separators inside JSON strings.
+        with path.open(encoding="utf-8") as thread:
+            for line_no, line in enumerate(thread, start=1):
+                if line == "\n":
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    logger.warning("skip broken thread row sid=%s line=%s", sid, line_no)
+                    continue
+                role = row.get("role")
+                if role not in ("user", "assistant"):
+                    logger.warning(
+                        "skip unknown thread role sid=%s line=%s role=%s",
+                        sid,
+                        line_no,
+                        role,
+                    )
+                    continue
+                messages.append({"role": role, "content": row.get("content", "")})
 
         messages = self._trim_orphan_tool_use(messages)
         from agent_runtime.core.compact.budget import truncate_tool_results
