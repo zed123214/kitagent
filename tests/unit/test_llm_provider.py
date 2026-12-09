@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import pytest
 from pydantic import BaseModel
 
+from agent_runtime.core.bus.events import LlmUsageEvent
 from agent_runtime.core.events.bus import EventBus
 from agent_runtime.core.llm.provider import AnthropicProvider
 from agent_runtime.core.llm.types import LlmResponse
@@ -32,11 +33,12 @@ def _make_final(
     input_tokens: int = 100,
     output_tokens: int = 50,
     cache_read: int = 0,
+    cache_create: int = 0,
 ) -> MagicMock:
     msg = MagicMock()
     msg.stop_reason = stop_reason
     msg.content = content or []
-    msg.usage = _make_usage(input_tokens, output_tokens, cache_read)
+    msg.usage = _make_usage(input_tokens, output_tokens, cache_read, cache_create)
     return msg
 
 
@@ -72,8 +74,9 @@ def _make_provider(
     input_tokens: int = 100,
     output_tokens: int = 50,
     cache_read: int = 0,
+    cache_create: int = 0,
 ) -> tuple[AnthropicProvider, MagicMock]:
-    final = _make_final(stop_reason, content, input_tokens, output_tokens, cache_read)
+    final = _make_final(stop_reason, content, input_tokens, output_tokens, cache_read, cache_create)
     client = MagicMock()
     client.messages.stream.return_value = FakeStream(texts or [], final)
     return AnthropicProvider(model="test-model", client=client), client
@@ -126,17 +129,29 @@ async def test_token_events_published_per_chunk() -> None:
     assert tokens[1].token == " world"  # type: ignore[attr-defined]
 
 
-# 功能：验证 llm.usage 事件中的 token 统计字段（input、output、cache_read）正确
-# 设计：向 FakeStream 注入固定 usage 值，断言三个字段精确匹配，因为这些字段是 S6 成本计算的数据源
-async def test_usage_event_published_after_stream() -> None:
-    provider, _ = _make_provider(input_tokens=200, output_tokens=75, cache_read=150)
-    _, events = await _chat(provider)
-    usage_events = [e for e in events if e.type == "llm.usage"]  # type: ignore[attr-defined]
+# 保留各类 token 的用量，按完整输入计算响应与事件的上下文占用率。
+@pytest.mark.parametrize(
+    ("cache_read", "cache_create", "expected_context_pct"),
+    [(0, 0, 0.05), (140_000, 30_000, 0.90)],
+    ids=["uncached", "cached"],
+)
+async def test_usage_event_published_after_stream(
+    cache_read: int, cache_create: int, expected_context_pct: float
+) -> None:
+    provider, _ = _make_provider(
+        input_tokens=10_000, output_tokens=75, cache_read=cache_read, cache_create=cache_create
+    )
+    result, events = await _chat(provider)
+    usage_events = [event for event in events if isinstance(event, LlmUsageEvent)]
     assert len(usage_events) == 1
     ue = usage_events[0]
-    assert ue.input_tokens == 200  # type: ignore[attr-defined]
-    assert ue.output_tokens == 75  # type: ignore[attr-defined]
-    assert ue.cache_read_input_tokens == 150  # type: ignore[attr-defined]
+    assert ue.input_tokens == 10_000
+    assert ue.output_tokens == 75
+    assert ue.cache_read_input_tokens == cache_read
+    assert ue.cache_creation_input_tokens == cache_create
+    assert ue.context_pct == pytest.approx(expected_context_pct)
+    assert result.usage is not None
+    assert result.usage.context_pct == pytest.approx(expected_context_pct)
 
 
 # 功能：验证事件发布顺序为 model_selected → token（×N） → usage
