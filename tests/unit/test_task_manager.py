@@ -201,3 +201,63 @@ def test_task_scans_keep_numeric_order_and_reserve_corrupt_task_ids(tmp_path: Pa
 
     assert [task.id for task in resumed.list_all()] == list(range(1, 13))
     assert resumed.create("next task").id == 21
+
+
+@pytest.mark.parametrize(
+    "invalid_record",
+    [
+        b"null",
+        b"[]",
+        b'{"id":4,"subject":"invalid","blocked_by":null}',
+        b'{"id":4,"subject":"invalid","blocked_by":[1,null]}',
+        b'{"blocked_by":[1]}',
+    ],
+)
+def test_completion_skips_invalid_task_records(tmp_path: Path, invalid_record: bytes) -> None:
+    mgr = TaskManager(tmp_path)
+    mgr.create("prerequisite")
+    mgr.create("other prerequisite")
+    legacy = tmp_path / "task_3.json"
+    legacy.write_text(
+        '{"id":3,"subject":"legacy","blocked_by":["1","2"],"metadata":{"source":"import"}}',
+        encoding="utf-8",
+    )
+    invalid = tmp_path / "task_4.json"
+    invalid.write_bytes(invalid_record)
+
+    mgr.update(1, status="completed")
+
+    assert mgr.get(1).status == "completed"
+    assert mgr.get(3).blocked_by == [2]
+    assert mgr.get(3).status == "pending"
+    assert json.loads(legacy.read_text(encoding="utf-8"))["metadata"] == {"source": "import"}
+    assert invalid.read_bytes() == invalid_record
+
+
+def test_task_listing_skips_invalid_records_and_reserves_ids(tmp_path: Path) -> None:
+    mgr = TaskManager(tmp_path)
+    mgr.create("first")
+    (tmp_path / "task_2.json").write_text("null", encoding="utf-8")
+    (tmp_path / "task_4.json").write_text(
+        '{"id":4,"subject":"invalid","status":[]}', encoding="utf-8"
+    )
+    (tmp_path / "task_3.json").write_text('{"id":3,"subject":"legacy"}', encoding="utf-8")
+
+    resumed = TaskManager(tmp_path)
+
+    assert [task.id for task in resumed.list_all()] == [1, 3]
+    assert resumed.format_list() == "[ ] #1: first\n[ ] #3: legacy"
+    assert resumed.create("next task").id == 5
+
+
+async def test_task_update_tool_returns_error_for_invalid_record(tmp_path: Path) -> None:
+    mgr = TaskManager(tmp_path)
+    path = tmp_path / "task_1.json"
+    path.write_bytes(b"null")
+
+    result = await TaskUpdateTool(mgr).invoke({"task_id": 1, "status": "completed"})
+
+    assert result.is_error
+    assert result.error_type == "runtime_error"
+    assert "invalid task record task_1.json" in result.content
+    assert path.read_bytes() == b"null"
