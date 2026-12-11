@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 
@@ -107,28 +107,14 @@ class SkillLoader:
                     seen[f.parent.name] = None
         return list(seen)
 
-    # 列出所有可用 Skill 对象（含描述），项目本地覆盖同名内建
+    # 补全项使用实际可调用的名称，描述来自执行时会加载的文件
     def list_all_skills(self) -> list[Skill]:
-        seen: dict[str, Skill] = {}
-        for d in [
-            self._BUILTIN_DIR,
-            Path("~/.agentrt/skills").expanduser(),
-            Path(".agentrt/skills"),
-        ]:
-            if d.exists():
-                for f in sorted(d.glob("*.md")):
-                    try:
-                        skill = _parse_skill_file(f)
-                        seen[skill.name] = skill
-                    except Exception:
-                        pass
-                for f in sorted(d.glob("*/SKILL.md")):
-                    try:
-                        skill = _parse_skill_file(f)
-                        seen[skill.name] = skill
-                    except Exception:
-                        pass
-        return list(seen.values())
+        skills: list[Skill] = []
+        for name in self.list_all():
+            skill = self.resolve(name)
+            if skill is not None:
+                skills.append(replace(skill, name=name))
+        return skills
 
     # 将 $ARGUMENTS 替换为用户传入的参数字符串
     def render_prompt(self, skill: Skill, arguments: str) -> str:
