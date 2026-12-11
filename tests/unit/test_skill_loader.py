@@ -104,3 +104,48 @@ def test_project_overrides_global(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert skill is not None
     assert skill.description == "local override"
     assert "local system prompt" in skill.system_prompt_template
+
+
+@pytest.mark.parametrize(
+    ("frontmatter", "description"),
+    [("", ""), ("---\nname: display-name\ndescription: local help\n---\n", "local help")],
+    ids=["plain-markdown", "different-metadata-name"],
+)
+def test_directory_skill_completion_uses_invocation_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, frontmatter: str, description: str
+) -> None:
+    skill_dir = tmp_path / ".agentrt" / "skills" / "local-review"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(frontmatter + "Inspect $ARGUMENTS\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    loader = SkillLoader()
+    listed = {skill.name: skill for skill in loader.list_all_skills()}
+    assert "local-review" in listed
+    assert listed["local-review"].description == description
+    resolved = loader.resolve("local-review")
+    assert resolved is not None
+    assert listed["local-review"].system_prompt_template == resolved.system_prompt_template
+
+
+def test_skill_completion_describes_the_file_that_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_skills = tmp_path / ".agentrt" / "skills"
+    directory = local_skills / "review"
+    directory.mkdir(parents=True)
+    (local_skills / "review.md").write_text(
+        "---\nname: review\ndescription: flat file\n---\nFlat prompt\n", encoding="utf-8"
+    )
+    (directory / "SKILL.md").write_text(
+        "---\nname: review\ndescription: directory file\n---\nDirectory prompt\n", encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    loader = SkillLoader()
+    listed = [skill for skill in loader.list_all_skills() if skill.name == "review"]
+    assert len(listed) == 1
+    resolved = loader.resolve("review")
+    assert resolved is not None
+    assert resolved.description == "flat file"
+    assert listed[0] == resolved
