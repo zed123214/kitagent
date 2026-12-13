@@ -1,8 +1,11 @@
+import asyncio
 import json
 from pathlib import Path
+from unittest.mock import mock_open
 
 import pytest
 
+from agent_runtime.core.trace import writer as trace_writer_module
 from agent_runtime.core.trace.record import TraceRecord
 from agent_runtime.core.trace.writer import TraceWriter
 
@@ -102,3 +105,46 @@ async def test_append_mode_on_restart(tmp_path: Path) -> None:
     await writer2.stop()
 
     assert len(path.read_text().splitlines()) == 2
+
+
+@pytest.mark.asyncio
+async def test_stop_reports_open_error_with_queued_records(tmp_path: Path) -> None:
+    path = tmp_path / "trace.jsonl"
+    path.mkdir()
+    writer = TraceWriter(path)
+    await writer.start()
+    writer.emit(_record())
+
+    with pytest.raises(OSError) as exc_info:
+        await asyncio.wait_for(writer.stop(), timeout=1)
+    assert exc_info.value.filename == str(path)
+
+
+@pytest.mark.asyncio
+async def test_stop_reports_write_error_with_queued_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace_file = mock_open()
+    trace_file.return_value.write.side_effect = OSError("trace write failed")
+    monkeypatch.setattr(trace_writer_module, "open", trace_file, raising=False)
+    writer = TraceWriter(tmp_path / "trace.jsonl")
+    await writer.start()
+    writer.emit(_record())
+    writer.emit(_record())
+
+    with pytest.raises(OSError, match="trace write failed"):
+        await asyncio.wait_for(writer.stop(), timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_stop_before_start_preserves_buffered_records(tmp_path: Path) -> None:
+    path = tmp_path / "trace.jsonl"
+    writer = TraceWriter(path)
+    record = _record()
+    writer.emit(record)
+
+    await asyncio.wait_for(writer.stop(), timeout=1)
+    await writer.start()
+    await writer.stop()
+
+    assert path.read_text() == record.model_dump_json() + "\n"

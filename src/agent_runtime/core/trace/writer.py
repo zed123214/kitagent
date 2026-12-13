@@ -18,15 +18,23 @@ class TraceWriter:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._task = asyncio.create_task(self._drain())
 
-    # 等待队列清空后取消 drain task
     async def stop(self) -> None:
-        await self._queue.join()
-        if self._task is not None:
-            self._task.cancel()
-            try:
-                await self._task
-            except asyncio.CancelledError:
-                pass
+        drain_task = self._task
+        if drain_task is None:
+            return
+
+        # 写入任务失败时，队列里可能还有无人消费的记录。
+        queue_drained = asyncio.create_task(self._queue.join())
+        try:
+            await asyncio.wait((queue_drained, drain_task), return_when=asyncio.FIRST_COMPLETED)
+            if not drain_task.done():
+                drain_task.cancel()
+                await asyncio.wait((drain_task,))
+            if not drain_task.cancelled():
+                drain_task.result()
+        finally:
+            queue_drained.cancel()
+            await asyncio.gather(queue_drained, return_exceptions=True)
 
     # 非阻塞地将 record 放入写入队列
     def emit(self, record: TraceRecord) -> None:
