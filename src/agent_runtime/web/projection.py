@@ -124,11 +124,13 @@ class Projection:
             if rid == self.data["current_run_id"] and self.data["state"] != "closing":
                 self.meta(state="syncing")
         elif kind == "llm.token":
+            # Later tokens must not fill the gap left by a clipped UTF-8 character.
             if rid != self.data["current_run_id"]:
                 run = dict(self.data["runs"].get(rid, {"id": rid}))
-                output, clipped = bounded(str(run.get("output", "")) + str(event.get("token", "")))
-                run.update(
-                    output=output, output_truncated=run.get("output_truncated", False) or clipped
+                if run.get("output_truncated"):
+                    return
+                run["output"], run["output_truncated"] = bounded(
+                    str(run.get("output", "")) + str(event.get("token", ""))
                 )
                 self.put("runs", rid, run)
                 self._trim()
@@ -147,8 +149,11 @@ class Projection:
                     },
                 )
             )
-            message["text"], clipped = bounded(message["text"] + str(event.get("token", "")))
-            message["truncated"] = message.get("truncated", False) or clipped
+            if message.get("truncated"):
+                return
+            message["text"], message["truncated"] = bounded(
+                message["text"] + str(event.get("token", ""))
+            )
             self.put("messages", mid, message)
         elif kind == "step.started":
             run = dict(self.data["runs"].get(rid, {"id": rid}))
