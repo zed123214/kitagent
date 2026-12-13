@@ -5,12 +5,25 @@ import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from agent_runtime.core.task.model import Task, TaskStatus
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _read_record(path: Path) -> tuple[dict[str, Any], Task]:
+    try:
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        if not isinstance(data.get("status", "pending"), str):
+            raise ValueError("expected a string status")
+        return data, Task.from_dict(data)
+    except (ValueError, TypeError, KeyError, OverflowError) as exc:
+        raise ValueError(f"invalid task record {path.name}: {exc}") from exc
 
 
 class TaskManager:
@@ -36,7 +49,8 @@ class TaskManager:
         path = self._dir / f"task_{task_id}.json"
         if not path.exists():
             raise ValueError(f"task {task_id} not found")
-        return Task.from_dict(json.loads(path.read_text()))
+        _, task = _read_record(path)
+        return task
 
     # 将任务写入对应 JSON 文件
     def _save(self, task: Task) -> None:
@@ -101,25 +115,25 @@ class TaskManager:
     # 返回所有任务，按 ID 升序排列
     def list_all(self) -> list[Task]:
         tasks = []
-        for _, f in sorted(self._task_paths()):
+        for _, path in sorted(self._task_paths()):
             try:
-                tasks.append(Task.from_dict(json.loads(f.read_text())))
-            except (ValueError, KeyError):
-                pass
+                _, task = _read_record(path)
+            except ValueError:
+                continue
+            tasks.append(task)
         return tasks
 
     # 将 completed_id 从所有其他任务的 blocked_by 列表中移除
     def _clear_dependency(self, completed_id: int) -> None:
-        for _, f in self._task_paths():
+        for _, path in self._task_paths():
             try:
-                data = json.loads(f.read_text())
-            except (ValueError, json.JSONDecodeError):
+                data, task = _read_record(path)
+            except ValueError:
                 continue
-            blocked = [int(x) for x in data.get("blocked_by", [])]
-            if completed_id in blocked:
-                data["blocked_by"] = [x for x in blocked if x != completed_id]
+            if completed_id in task.blocked_by:
+                data["blocked_by"] = [x for x in task.blocked_by if x != completed_id]
                 data["updated_at"] = _now()
-                f.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+                path.write_text(json.dumps(data, indent=2, ensure_ascii=False))
 
     # 格式化任务列表摘要，供 task_list 工具返回给 Agent
     def format_list(self) -> str:
