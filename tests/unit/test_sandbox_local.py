@@ -6,7 +6,10 @@ import asyncio
 import os
 import shlex
 import sys
+from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -59,6 +62,18 @@ async def test_local_read_replaces_invalid_bytes_and_reports_truncation(tmp_path
     assert result.content.startswith("\ufffd")
     assert result.content.endswith("\n[truncated]")
     assert result.truncated
+    await runtime.close()
+
+
+async def test_local_read_stops_after_one_extra_byte() -> None:
+    runtime = LocalSandboxRuntime()
+    limit = 512 * 1024
+    stream = BytesIO(b"x" * limit + b"extra")
+    with patch.object(Path, "open", return_value=nullcontext(stream)):
+        result = await runtime.read_text(ReadRequest(context(runtime), "data"))
+    assert stream.tell() == limit + 1
+    assert result.truncated
+    assert result.content == "x" * limit + "\n[truncated]"
     await runtime.close()
 
 
