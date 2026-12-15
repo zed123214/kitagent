@@ -1138,7 +1138,7 @@ class CoreApp:
             return 0, after_event_seq
 
         try:
-            snapshot = read_event_log(path)
+            snapshot = read_event_log(path, after_event_seq=after_event_seq)
         except EventLogError as exc:
             raise HandlerError(
                 EVENT_LOG_ERROR,
@@ -1149,16 +1149,7 @@ class CoreApp:
             logger.debug("replay file became unavailable: %s", path, exc_info=True)
             return 0, after_event_seq
 
-        events: list[dict[str, Any]] = []
-        for event in snapshot.events:
-            event_seq = event.get("event_seq")
-            if event_seq is None:
-                if after_event_seq == 0:
-                    events.append(dict(event))
-            elif isinstance(event_seq, int) and event_seq > after_event_seq:
-                events.append(dict(event))
-
-        if len(events) > _MAX_REPLAY_LINES:
+        if len(snapshot.events) > _MAX_REPLAY_LINES:
             raise HandlerError(
                 EVENT_LOG_ERROR,
                 "event replay exceeds limit",
@@ -1169,7 +1160,7 @@ class CoreApp:
         assert broadcaster is not None
         replay_rows: list[tuple[dict[str, Any], bytes]] = []
         total_bytes = 0
-        for event in events:
+        for event in snapshot.events:
             raw = json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             total_bytes += len(raw) + 1
             if total_bytes > _MAX_REPLAY_TOTAL_BYTES:

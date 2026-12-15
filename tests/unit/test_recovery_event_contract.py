@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tracemalloc
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from agent_runtime.core.events.bus import EventBus
 from agent_runtime.core.events.writer import EventWriter
 from agent_runtime.core.graph.event_log import (
     EventLogCorruptionError,
+    EventLogError,
     EventSequenceError,
     read_event_log,
     replay_events,
@@ -190,6 +192,74 @@ async def test_resume_seeds_cursor_and_replay_excludes_acknowledged_events(
     snapshot = read_event_log(path)
     assert snapshot.last_event_seq == 4
     assert [event["event_seq"] for event in replay_events(path, after_event_seq=2)] == [3, 4]
+
+
+@pytest.mark.skipif(tracemalloc.is_tracing(), reason="requires an isolated allocation peak")
+def test_replay_discards_acknowledged_history(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    with path.open("w", encoding="utf-8") as stream:
+        for seq in range(1, 257):
+            stream.write(json.dumps({"event_seq": seq, "text": "x" * 8192}) + "\n")
+        stream.write('{"event_seq":257}\n')
+
+    tracemalloc.start()
+    try:
+        events = replay_events(path, after_event_seq=256)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert events == [{"event_seq": 257}]
+    # Even one full copy of the acknowledged history exceeds this budget.
+    assert peak < path.stat().st_size
+
+
+def test_replay_validates_acknowledged_rows_before_tail_repair(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    original = b'{"event_seq":1}\n{"event_seq":3}\n{"event_seq":'
+    path.write_bytes(original)
+
+    with pytest.raises(EventSequenceError, match="line 2"):
+        replay_events(path, after_event_seq=3, repair_tail=True)
+
+    assert path.read_bytes() == original
+
+
+def test_replay_filters_legacy_prefix_and_repairs_at_byte_boundary(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+    prefix = '{"text":"旧记录"}\r\n{"event_seq":1}\n{"event_seq":2}\r\n'.encode()
+    path.write_bytes(prefix + b'{"text":"\xe4\xb8')
+
+    assert replay_events(path) == [{"text": "旧记录"}, {"event_seq": 1}, {"event_seq": 2}]
+    assert replay_events(path, after_event_seq=1, repair_tail=True) == [{"event_seq": 2}]
+    assert path.read_bytes() == prefix
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_replay_preserves_appends_during_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, partial: bool
+) -> None:
+    path = tmp_path / "events.jsonl"
+    first = b'{"event_seq":1}\n'
+    second = b'{"event_seq":2}\n'
+    split = 5 if partial else 0
+    path.write_bytes(first + second[:split])
+    loads = json.loads
+
+    def append_during_parse(line: str) -> object:
+        with path.open("ab") as stream:
+            stream.write(second[split:])
+        return loads(line)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", append_during_parse)
+        if partial:
+            with pytest.raises(EventLogError, match="size changed"):
+                replay_events(path, repair_tail=True)
+        else:
+            assert replay_events(path) == [{"event_seq": 1}]
+
+    assert replay_events(path, after_event_seq=1) == [{"event_seq": 2}]
 
 
 async def test_incomplete_tail_is_repaired_before_cursor_continues(tmp_path: Path) -> None:
