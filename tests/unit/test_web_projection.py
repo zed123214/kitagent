@@ -50,6 +50,41 @@ def test_child_sequence_does_not_replace_parent_and_retry_keeps_failure() -> Non
     assert view.data["current_run_id"] == "root"
 
 
+def test_truncated_draft_keeps_utf8_prefix_until_next_step() -> None:
+    view = Projection("web", "instance", {})
+    view.event({"type": "run.started", "run_id": "root"})
+    prefix = "a" * 65535
+    view.event({"type": "llm.token", "run_id": "root", "token": prefix + "中"})
+    view.drain()
+
+    view.event({"type": "llm.token", "run_id": "root", "token": "!", "event_seq": 2})
+    draft = view.data["messages"]["draft:root:0"]
+    assert draft["text"] == prefix
+    assert draft["truncated"] is True
+    assert view.cursors["root"] == 2
+    assert view.drain() is None
+
+    view.event({"type": "step.started", "run_id": "root", "step": 1})
+    view.event({"type": "llm.token", "run_id": "root", "token": "next"})
+    assert view.data["messages"]["draft:root:1"]["text"] == "next"
+
+
+def test_truncated_child_output_keeps_utf8_prefix() -> None:
+    view = Projection("web", "instance", {})
+    view.event({"type": "run.started", "run_id": "root"})
+    view.event({"type": "subagent.started", "run_id": "child", "parent_run_id": "root"})
+    prefix = "a" * 65534
+    view.event({"type": "llm.token", "run_id": "child", "token": prefix})
+    view.event({"type": "llm.token", "run_id": "child", "token": "🌍"})
+    view.drain()
+
+    view.event({"type": "llm.token", "run_id": "child", "token": "ok"})
+    child = view.data["runs"]["child"]
+    assert child["output"] == prefix
+    assert child["output_truncated"] is True
+    assert view.drain() is None
+
+
 def test_incomplete_approval_params_cannot_be_allowed() -> None:
     view = Projection("web", "instance", {})
     view.event(
