@@ -167,7 +167,8 @@ class LocalSandboxRuntime:
     async def read_text(self, request: ReadRequest) -> FileResult:
         self._check_open()
         path = self._path(request.path)
-        raw = path.read_bytes()
+        with path.open("rb") as stream:
+            raw = stream.read(_MAX_READ_BYTES + 1)
         truncated = len(raw) > _MAX_READ_BYTES
         content = raw[:_MAX_READ_BYTES].decode("utf-8", errors="replace")
         if truncated:
