@@ -100,6 +100,17 @@ def _read_committed_rows(path: Path) -> tuple[list[dict[str, Any]], bytes]:
     return rows, payload
 
 
+def _run_span(rows: list[dict[str, Any]], run_id: str) -> tuple[int, int]:
+    """Locate one contiguous batch, or an empty slice at EOF for a new run."""
+    indices = [index for index, row in enumerate(rows) if row.get("run_id") == run_id]
+    if not indices:
+        return len(rows), len(rows)
+    start, stop = indices[0], indices[-1] + 1
+    if stop - start != len(indices):
+        raise TranscriptConflictError(f"Transcript rows for run {run_id!r} are not contiguous.")
+    return start, stop
+
+
 def _serialize_rows(rows: list[dict[str, Any]]) -> bytes:
     try:
         return b"".join(
@@ -185,12 +196,13 @@ class SessionStore:
         canonical_commit = canonical_transcript_commit(expected)
         path = self.session_dir(sid) / "thread.jsonl"
         rows, committed = _read_committed_rows(path)
+        start, stop = _run_span(rows, run_id)
         existing = [
             {"role": str(row.get("role", "")), "content": row.get("content", "")}
-            for row in rows
-            if row.get("run_id") == run_id
+            for row in rows[start:stop]
         ]
 
+        # A complete batch can be retried after later runs, but only the tail can grow.
         if existing == expected:
             return canonical_commit
         if len(existing) > len(expected) or existing != expected[: len(existing)]:
@@ -198,14 +210,10 @@ class SessionStore:
                 f"Transcript rows for run {run_id!r} do not match the canonical increment."
             )
 
-        if existing:
-            target_indices = [
-                index for index, row in enumerate(rows) if row.get("run_id") == run_id
-            ]
-            if target_indices[-1] != len(rows) - 1:
-                raise TranscriptConflictError(
-                    f"Transcript rows for run {run_id!r} are not a recoverable suffix."
-                )
+        if stop != len(rows):
+            raise TranscriptConflictError(
+                f"Transcript rows for run {run_id!r} are not a recoverable suffix."
+            )
 
         missing = expected[len(existing) :]
         new_rows = [
@@ -238,15 +246,13 @@ class SessionStore:
         """Read the committed increment for one durable run without hiding conflicts."""
 
         rows, _committed = _read_committed_rows(self.session_dir(sid) / "thread.jsonl")
-        target_indices = [index for index, row in enumerate(rows) if row.get("run_id") == run_id]
-        if target_indices and target_indices[-1] != len(rows) - 1:
+        start, stop = _run_span(rows, run_id)
+        if stop != len(rows):
             raise TranscriptConflictError(
                 f"Transcript rows for run {run_id!r} are not a recoverable suffix."
             )
         messages = [
-            {"role": row.get("role"), "content": row.get("content")}
-            for row in rows
-            if row.get("run_id") == run_id
+            {"role": row.get("role"), "content": row.get("content")} for row in rows[start:stop]
         ]
         try:
             return _canonical_messages(messages)

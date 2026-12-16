@@ -385,6 +385,62 @@ def test_transcript_recovery_appends_only_missing_legacy_suffix(tmp_path: Path) 
     )
 
 
+@pytest.mark.parametrize("middle_run", ["run-2", None])
+def test_strict_run_read_rejects_interleaved_rows(tmp_path: Path, middle_run: str | None) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    store.append_message("session-1", "assistant", "first", run_id="run-1")
+    store.append_message("session-1", "user", "unrelated", run_id=middle_run)
+    store.append_message("session-1", "assistant", "last", run_id="run-1")
+
+    with pytest.raises(TranscriptConflictError):
+        store.read_run_messages_strict("session-1", "run-1")
+
+
+@pytest.mark.parametrize("complete", [False, True])
+def test_transcript_rejects_interleaved_batch_without_writing(
+    tmp_path: Path, complete: bool
+) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    store.append_message("session-1", "assistant", "first", run_id="run-1")
+    store.append_message("session-1", "user", "unrelated", run_id="run-2")
+    store.append_message("session-1", "user", "second", run_id="run-1")
+    messages = [
+        {"role": "assistant", "content": "first"},
+        {"role": "user", "content": "second"},
+    ]
+    if not complete:
+        messages.append({"role": "assistant", "content": "third"})
+    path = store.session_dir("session-1") / "thread.jsonl"
+    before = path.read_bytes()
+
+    with pytest.raises(TranscriptConflictError):
+        store.append_messages("session-1", messages, run_id="run-1")
+
+    assert path.read_bytes() == before
+
+
+def test_complete_historical_batch_can_be_retried_but_not_extended(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    messages = [
+        {"role": "assistant", "content": "first"},
+        {"role": "user", "content": "second"},
+    ]
+    store.append_messages("session-1", messages, run_id="run-1")
+    store.append_message("session-1", "assistant", "later", run_id="run-2")
+    path = store.session_dir("session-1") / "thread.jsonl"
+    before = path.read_bytes()
+
+    retry = store.append_messages("session-1", messages, run_id="run-1")
+    assert retry == canonical_transcript_commit(messages)
+    with pytest.raises(TranscriptConflictError):
+        store.read_run_messages_strict("session-1", "run-1")
+    with pytest.raises(TranscriptConflictError):
+        store.append_messages(
+            "session-1", [*messages, {"role": "assistant", "content": "third"}], run_id="run-1"
+        )
+    assert path.read_bytes() == before
+
+
 def test_transcript_rejects_conflicting_increment_without_consuming_rows(
     tmp_path: Path,
 ) -> None:
