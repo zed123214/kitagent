@@ -181,6 +181,55 @@ async def test_local_write_exec_read_list_and_existing_bash_presentation(
     await runtime.close()
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Local process semantics target Linux/macOS")
+async def test_local_exec_drains_large_output_in_bounded_reads(tmp_path: Path) -> None:
+    runtime = LocalSandboxRuntime()
+    target = tmp_path / "output"
+    target.write_bytes(b"x" * (1024 * 1024))
+    command = f"cat {shlex.quote(str(target))} >&2; exit 7"
+    read = asyncio.StreamReader.read
+    sizes: list[int] = []
+
+    async def track_read(reader: asyncio.StreamReader, n: int = -1) -> bytes:
+        sizes.append(n)
+        return await read(reader, n)
+
+    with patch.object(asyncio.StreamReader, "read", track_read):
+        result = await runtime.exec(ExecRequest(context(runtime), command, timeout_s=5))
+    await runtime.close()
+    assert result.exit_code == 7
+    assert result.truncated
+    assert result.output == "x" * 65536 + "\n[truncated]"
+    assert result.content == "[exit 7]\n" + result.output
+    assert sizes and all(0 < size <= 65536 for size in sizes)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Local process semantics target Linux/macOS")
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"x" * 65536,
+        b"\xff" + "界".encode() * 21846,
+        "😀".encode() * 65536 + b"tail",
+        b"x" + "😀".encode() * 65536,
+    ],
+    ids=["exact-limit", "invalid-and-multibyte", "four-byte-limit", "split-tail"],
+)
+async def test_local_exec_keeps_byte_threshold_and_character_preview(
+    tmp_path: Path, raw: bytes
+) -> None:
+    runtime = LocalSandboxRuntime()
+    target = tmp_path / "output"
+    target.write_bytes(raw)
+    result = await runtime.exec(ExecRequest(context(runtime), f"cat {shlex.quote(str(target))}"))
+    await runtime.close()
+    expected = raw.decode("utf-8", errors="replace")
+    if len(raw) > 65536:
+        expected = expected[:65536] + "\n[truncated]"
+    assert result.truncated == (len(raw) > 65536)
+    assert result.content == result.output == expected
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process group cleanup")
 async def test_local_timeout_kills_command_descendants_before_they_write(tmp_path: Path) -> None:
     runtime = LocalSandboxRuntime()

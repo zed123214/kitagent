@@ -29,9 +29,24 @@ from agent_runtime.core.sandbox.models import (
 )
 
 _MAX_OUTPUT_BYTES = 64 * 1024
+# Truncation is triggered by bytes, but the preview keeps that many characters.
+# Four bytes per character cover even an all-astral UTF-8 prefix.
+_MAX_CAPTURE_BYTES = 4 * _MAX_OUTPUT_BYTES
 _MAX_READ_BYTES = 512 * 1024
 _MAX_WRITE_BYTES = 1024 * 1024
 _MAX_ENTRIES = 200
+
+
+async def _drain_output(proc: asyncio.subprocess.Process, limit: int) -> bytearray:
+    """Keep a prefix and drain the merged pipe to EOF so the child can exit."""
+    assert proc.stdout is not None
+    output = bytearray()
+    while chunk := await proc.stdout.read(64 * 1024):
+        remaining = limit - len(output)
+        if remaining > 0:
+            output.extend(chunk[:remaining])
+    await proc.wait()
+    return output
 
 
 async def _finish_cleanup(cleanup: Coroutine[object, object, None]) -> None:
@@ -74,7 +89,7 @@ class LocalSandboxRuntime:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        await proc.communicate()
+        await _drain_output(proc, limit=0)
 
     async def _cleanup_spawn(self, task: asyncio.Task[asyncio.subprocess.Process]) -> None:
         try:
@@ -115,8 +130,8 @@ class LocalSandboxRuntime:
                 await _finish_cleanup(self._terminate(proc))
                 raise SandboxClosedError(f"sandbox is closed: {self.key.kind}:{self.key.id}")
             try:
-                stdout_bytes, _ = await asyncio.wait_for(
-                    proc.communicate(), timeout=request.timeout_s
+                stdout_bytes = await asyncio.wait_for(
+                    _drain_output(proc, _MAX_CAPTURE_BYTES), timeout=request.timeout_s
                 )
             except TimeoutError:
                 await _finish_cleanup(self._terminate(proc))
@@ -150,8 +165,6 @@ class LocalSandboxRuntime:
         output = stdout_bytes.decode("utf-8", errors="replace")
         truncated = len(stdout_bytes) > _MAX_OUTPUT_BYTES
         if truncated:
-            # Compatibility: the old tool reads fully, then slices characters.
-            # This is presentation compatibility, not a bounded-memory guarantee.
             output = output[:_MAX_OUTPUT_BYTES] + "\n[truncated]"
         returncode = proc.returncode or 0
         return ExecResult(
@@ -237,7 +250,7 @@ class LocalSandboxRuntime:
 
     async def _close(self) -> None:
         # Each execution cleans its own pipes/group, including late OS creation.
-        # Do not concurrently call communicate() from close and exec.
+        # Never read the same pipe concurrently from close and exec.
         calls = tuple(self._calls)
         for call in calls:
             call.cancel()
