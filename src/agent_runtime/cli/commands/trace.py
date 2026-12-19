@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import locale
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import BinaryIO
 
 from agent_runtime.core.config import RuntimeConfig
 from agent_runtime.core.trace.record import TraceRecord
@@ -34,8 +37,23 @@ def cmd_trace(
         print(f"trace file not found: {trace_path}", file=sys.stderr)
         sys.exit(1)
 
-    with open(trace_path) as f:
-        for line in f:
+    # 与 TraceWriter 使用的文本模式 open() 保持相同的默认编码。
+    encoding = locale.getpreferredencoding(False)
+    with open(trace_path, "rb") as f:
+        fragments: list[bytes] = []
+        for chunk in _trace_chunks(f, follow=follow):
+            # 跟踪时 EOF 可能位于一条记录甚至一个 UTF-8 字符中间。
+            if follow and not chunk.endswith(b"\n"):
+                fragments.append(chunk)
+                continue
+            if fragments:
+                fragments.append(chunk)
+                chunk = b"".join(fragments)
+                fragments.clear()
+            try:
+                line = chunk.decode(encoding)
+            except UnicodeDecodeError:
+                continue
             _process_line(
                 line.strip(),
                 run_id=run_id,
@@ -44,19 +62,15 @@ def cmd_trace(
                 raw=raw,
             )
 
-        if follow:
-            while True:
-                line = f.readline()
-                if line:
-                    _process_line(
-                        line.strip(),
-                        run_id=run_id,
-                        layer=layer,
-                        direction=direction,
-                        raw=raw,
-                    )
-                else:
-                    time.sleep(0.05)
+
+def _trace_chunks(stream: BinaryIO, *, follow: bool) -> Iterator[bytes]:
+    yield from stream
+    while follow:
+        chunk = stream.readline()
+        if chunk:
+            yield chunk
+        else:
+            time.sleep(0.05)
 
 
 # 解析单行并根据过滤条件决定是否输出
