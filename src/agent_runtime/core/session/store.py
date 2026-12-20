@@ -4,6 +4,8 @@ import hashlib
 import json
 import logging
 import os
+import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -140,6 +142,26 @@ def _atomic_replace(path: Path, payload: bytes) -> None:
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _backup_transcript(path: Path) -> Path:
+    stamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    backup = path.with_name(f"thread_{stamp}.jsonl.bak")
+    if backup.exists():
+        backup = path.with_name(f"thread_{stamp}_{uuid.uuid4().hex}.jsonl.bak")
+
+    # Copy the original bytes, including any incomplete tail, without moving the live file.
+    with path.open("rb") as source:
+        temporary = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+        try:
+            with temporary:
+                shutil.copyfileobj(source, temporary)
+                temporary.flush()
+                os.fsync(temporary.fileno())
+            os.replace(temporary.name, backup)
+        finally:
+            Path(temporary.name).unlink(missing_ok=True)
+    return backup
 
 
 class SessionStore:
@@ -336,17 +358,19 @@ class SessionStore:
             return messages[:last_balanced]
         return messages
 
-    # 将压缩后的消息对覆盖写入 thread.jsonl，原文件备份为 thread_<ts>.jsonl.bak
+    # 先序列化完整摘要并备份原文，再原子替换 thread.jsonl
     def write_compacted(self, sid: str, messages: list[dict[str, Any]]) -> None:
         path = self.session_dir(sid) / "thread.jsonl"
-        ts_str = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
-        bak = self.session_dir(sid) / f"thread_{ts_str}.jsonl.bak"
-        if path.exists():
-            path.rename(bak)
-        with path.open("w", encoding="utf-8") as f:
-            for msg in messages:
-                row: dict[str, Any] = {"ts": _now(), "role": msg["role"], "content": msg["content"]}
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        payload = _serialize_rows(
+            [{"ts": _now(), "role": msg["role"], "content": msg["content"]} for msg in messages]
+        )
+        backup = _backup_transcript(path) if path.exists() else None
+        try:
+            _atomic_replace(path, payload)
+        except OSError:
+            if backup is not None:
+                backup.unlink(missing_ok=True)
+            raise
 
     # 读取 notes.md 全文，文件不存在时返回空字符串
     def read_notes(self, sid: str) -> str:
