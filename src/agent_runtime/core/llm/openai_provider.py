@@ -141,6 +141,8 @@ class OpenAIProvider:
                     for fragment in choice.delta.tool_calls or []:
                         call = calls.setdefault(fragment.index, _PendingCall())
                         if fragment.id:
+                            if call.id and call.id != fragment.id:
+                                raise ValueError("OpenAI changed a tool call ID between fragments")
                             call.id = fragment.id
                         if fragment.function:
                             call.name += fragment.function.name or ""
@@ -153,10 +155,14 @@ class OpenAIProvider:
             raise ValueError(f"OpenAI stream ended with finish_reason={finish_reason!r}")
         if (finish_reason == "tool_calls" and not calls) or (finish_reason == "stop" and calls):
             raise ValueError("OpenAI finish reason conflicts with the returned tool calls")
+        tool_calls = [calls[i].finish(finish_reason == "length") for i in sorted(calls)]
+        # Results are paired by ID, including synthetic errors for truncated calls.
+        if len({call.id for call in tool_calls}) != len(tool_calls):
+            raise ValueError("OpenAI returned duplicate tool call IDs")
         response = LlmResponse(
             stop_reason=reasons[finish_reason],
             text="".join(text),
-            tool_calls=[calls[i].finish(finish_reason == "length") for i in sorted(calls)],
+            tool_calls=tool_calls,
         )
         if usage:
             details = usage.prompt_tokens_details

@@ -125,6 +125,36 @@ async def test_runner_gpt_parallel_tools_and_usage(tmp_path, monkeypatch, engine
     assert result_b["content"].startswith("Error:")
 
 
+@pytest.mark.parametrize("finish", ["tool_calls", "length"])
+async def test_parallel_calls_reject_duplicate_ids(monkeypatch, finish):
+    calls = [
+        {"index": 0, "id": "a", "function": {"name": "task_list", "arguments": "{}"}},
+        {"index": 1, "id": "a", "function": {"name": "task_get", "arguments": '{"task_id":7}'}},
+    ]
+    _mock_api(monkeypatch, [_chunk({"tool_calls": calls}, finish)])
+    provider = openai_provider.OpenAIProvider("gpt-4.1-mini")
+    with pytest.raises(ValueError, match="duplicate tool call ID"):
+        await provider.chat([], [], EventBus(), "r")
+
+
+@pytest.mark.parametrize("next_id", ["a", "b"])
+async def test_streamed_tool_call_id_may_repeat_but_not_change(monkeypatch, next_id):
+    start = {"index": 0, "id": "a", "function": {"name": "task_get", "arguments": '{"task_id":'}}
+    end = {"index": 0, "id": next_id, "function": {"arguments": "7}"}}
+    _mock_api(
+        monkeypatch,
+        [_chunk({"tool_calls": [start]}), _chunk({"tool_calls": [end]}, "tool_calls")],
+    )
+    provider = openai_provider.OpenAIProvider("gpt-4.1-mini")
+    call = provider.chat([], [], EventBus(), "r")
+    if next_id == "a":
+        (tool,) = (await call).tool_calls
+        assert (tool.id, tool.name, tool.input) == ("a", "task_get", {"task_id": 7})
+    else:
+        with pytest.raises(ValueError, match="changed.*tool call ID"):
+            await call
+
+
 @pytest.mark.parametrize("finish", ["length", "tool_calls", None, "content_filter"])
 async def test_incomplete_call_never_executes(finish, monkeypatch):
     requests = _mock_api(
