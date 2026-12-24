@@ -210,6 +210,7 @@ def test_task_scans_keep_numeric_order_and_reserve_corrupt_task_ids(tmp_path: Pa
         b"[]",
         b'{"id":4,"subject":"invalid","blocked_by":null}',
         b'{"id":4,"subject":"invalid","blocked_by":[1,null]}',
+        b'{"id":2,"subject":"misfiled","blocked_by":[1]}',
         b'{"blocked_by":[1]}',
     ],
 )
@@ -248,6 +249,34 @@ def test_task_listing_skips_invalid_records_and_reserves_ids(tmp_path: Path) -> 
     assert [task.id for task in resumed.list_all()] == [1, 3]
     assert resumed.format_list() == "[ ] #1: first\n[ ] #3: legacy"
     assert resumed.create("next task").id == 5
+
+
+def test_task_lookup_and_listing_check_numeric_ids_against_filenames(tmp_path: Path) -> None:
+    (tmp_path / "task_1.json").write_text('{"id":"1","subject":"legacy"}', encoding="utf-8")
+    (tmp_path / "task_2.json").write_text('{"id":"99","subject":"misfiled"}', encoding="utf-8")
+    mgr = TaskManager(tmp_path)
+
+    assert mgr.get(1).id == 1
+    assert mgr.format_list() == "[ ] #1: legacy"
+    with pytest.raises(ValueError, match="invalid task record task_2.json"):
+        mgr.get(2)
+    assert mgr.create("next task").id == 3
+
+
+async def test_completion_rejects_mismatched_task_id_before_any_writes(tmp_path: Path) -> None:
+    mgr = TaskManager(tmp_path)
+    mgr.create("prerequisite")
+    mgr.create("unrelated")
+    mgr.create("dependent", blocked_by=[1])
+    (tmp_path / "task_1.json").write_text('{"id":2,"subject":"misfiled"}', encoding="utf-8")
+    before = {path.name: path.read_bytes() for path in tmp_path.iterdir()}
+
+    result = await TaskUpdateTool(mgr).invoke({"task_id": 1, "status": "completed"})
+
+    assert result.is_error
+    assert result.error_type == "runtime_error"
+    assert "invalid task record task_1.json" in result.content
+    assert {path.name: path.read_bytes() for path in tmp_path.iterdir()} == before
 
 
 async def test_task_update_tool_returns_error_for_invalid_record(tmp_path: Path) -> None:

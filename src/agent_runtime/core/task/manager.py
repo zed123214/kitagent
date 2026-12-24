@@ -14,14 +14,17 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _read_record(path: Path) -> tuple[dict[str, Any], Task]:
+def _read_record(path: Path, expected_id: int) -> tuple[dict[str, Any], Task]:
     try:
         data = json.loads(path.read_text())
         if not isinstance(data, dict):
             raise ValueError("expected a JSON object")
         if not isinstance(data.get("status", "pending"), str):
             raise ValueError("expected a string status")
-        return data, Task.from_dict(data)
+        task = Task.from_dict(data)
+        if task.id != expected_id:
+            raise ValueError(f"expected task ID {expected_id}, got {task.id}")
+        return data, task
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise ValueError(f"invalid task record {path.name}: {exc}") from exc
 
@@ -49,7 +52,7 @@ class TaskManager:
         path = self._dir / f"task_{task_id}.json"
         if not path.exists():
             raise ValueError(f"task {task_id} not found")
-        _, task = _read_record(path)
+        _, task = _read_record(path, task_id)
         return task
 
     # 将任务写入对应 JSON 文件
@@ -115,9 +118,9 @@ class TaskManager:
     # 返回所有任务，按 ID 升序排列
     def list_all(self) -> list[Task]:
         tasks = []
-        for _, path in sorted(self._task_paths()):
+        for task_id, path in sorted(self._task_paths()):
             try:
-                _, task = _read_record(path)
+                _, task = _read_record(path, task_id)
             except ValueError:
                 continue
             tasks.append(task)
@@ -125,9 +128,9 @@ class TaskManager:
 
     # 将 completed_id 从所有其他任务的 blocked_by 列表中移除
     def _clear_dependency(self, completed_id: int) -> None:
-        for _, path in self._task_paths():
+        for task_id, path in self._task_paths():
             try:
-                data, task = _read_record(path)
+                data, task = _read_record(path, task_id)
             except ValueError:
                 continue
             if completed_id in task.blocked_by:
