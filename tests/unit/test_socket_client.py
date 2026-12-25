@@ -95,6 +95,81 @@ async def test_cancelled_send_cleans_up_without_affecting_other_requests(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+@pytest.mark.parametrize(
+    ("error", "code", "message"),
+    [
+        (None, -1, "Invalid JSON-RPC error response"),
+        ("failed", -1, "Invalid JSON-RPC error response"),
+        ([], -1, "Invalid JSON-RPC error response"),
+        ({"code": [], "message": "failed"}, -1, "failed"),
+        ({"code": True}, -1, "unknown"),
+        ({"code": -32601, "message": None}, -32601, "unknown"),
+        ({"code": -32601}, -32601, "unknown"),
+        ({"message": "failed"}, -1, "failed"),
+    ],
+)
+async def test_malformed_error_only_fails_its_own_command(
+    client_with_writer: tuple[SocketClient, Mock], error: object, code: int, message: str
+) -> None:
+    client, writer = client_with_writer
+    reader = asyncio.StreamReader()
+    client._reader = reader
+    ids: dict[str, str] = {}
+
+    def on_write(line: bytes) -> None:
+        request = json.loads(line)
+        ids[request["method"]] = request["id"]
+        if len(ids) == 2:
+            for response in (
+                {"jsonrpc": "2.0", "id": ids["core.nope"], "error": error},
+                {"jsonrpc": "2.0", "id": ids["core.ping"], "result": {"pong": True}},
+            ):
+                reader.feed_data(json.dumps(response).encode() + b"\n")
+            reader.feed_eof()
+
+    writer.write.side_effect = on_write
+    async with asyncio.timeout(2.0):
+        failed, pong, loop_result = await asyncio.gather(
+            client.send_command("core.nope", {}),
+            client.send_command("core.ping", {}),
+            client.run_event_loop(),
+            return_exceptions=True,
+        )
+
+    assert loop_result is None
+    assert isinstance(failed, IpcError)
+    assert failed.code == code
+    assert str(failed) == f"[{code}] {message}"
+    assert pong == {"pong": True}
+    assert client._pending == {}
+
+
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        b"\xff",
+        pytest.param(b'{"data":' + b"[" * 10_000 + b"]" * 10_000 + b"}", id="too-deep"),
+        b"null",
+        b"[]",
+        b'{"jsonrpc":"2.0","id":[1],"result":{}}',
+        b'{"kind":"event","event":null}',
+        b'{"kind":"event"}',
+    ],
+)
+async def test_bad_frame_does_not_interrupt_event_delivery(bad_line: bytes) -> None:
+    client = SocketClient("127.0.0.1", 0)
+    handler = AsyncMock()
+    client.on_event(handler)
+    reader = asyncio.StreamReader()
+    client._reader = reader
+    reader.feed_data(bad_line + b'\n{"kind":"event","event":{"type":"run.started"}}\n')
+    reader.feed_eof()
+
+    await asyncio.wait_for(client.run_event_loop(), timeout=2.0)
+
+    handler.assert_awaited_once_with({"type": "run.started"})
+
+
 async def _start_mock_server(
     handler: Any,
 ) -> tuple[asyncio.Server, int]:
