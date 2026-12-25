@@ -38,6 +38,7 @@ class McpClient:
         self._stderr_task: asyncio.Task[None] | None = None
 
     _STREAM_LIMIT = 64 * 1024 * 1024  # 64 MB，防止大响应触发 LimitOverrunError
+    _MAX_TOOL_PAGES = 1_000  # 防止服务端不断生成新游标，阻塞其他服务启动
 
     # 启动 stdio 子进程并完成 MCP initialize 握手
     async def connect_stdio(
@@ -88,17 +89,27 @@ class McpClient:
 
     # 列出 MCP server 提供的工具定义
     async def list_tools(self) -> list[McpToolDef]:
-        response = await self._call("tools/list", {})
-        tools = []
-        for t in response.get("tools", []):
-            tools.append(
+        tools: list[McpToolDef] = []
+        params: dict[str, str] = {}
+        seen: set[str] = set()
+        for _ in range(self._MAX_TOOL_PAGES):
+            response = await self._call("tools/list", params)
+            tools.extend(
                 McpToolDef(
                     name=t.get("name", ""),
                     description=t.get("description", ""),
                     input_schema=t.get("inputSchema", {}),
                 )
+                for t in response.get("tools", [])
             )
-        return tools
+            cursor = response.get("nextCursor")
+            if cursor is None:
+                return tools
+            if not isinstance(cursor, str) or cursor in seen:
+                raise McpToolError("tools/list returned an invalid or repeated nextCursor")
+            seen.add(cursor)
+            params = {"cursor": cursor}
+        raise McpToolError(f"tools/list exceeded {self._MAX_TOOL_PAGES} pages")
 
     # 调用 MCP server 工具并拼接 text 内容；连接或工具错误会抛出 MCP 专用异常
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:

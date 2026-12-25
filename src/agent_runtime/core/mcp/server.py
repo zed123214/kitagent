@@ -21,9 +21,14 @@ class McpServerManager:
         for cfg in servers:
             try:
                 client = await self._connect(cfg)
-                tool_defs = await client.list_tools()
-                for tool_def in tool_defs:
-                    self._tools.append(McpTool(client, cfg.name, tool_def))
+                try:
+                    tool_defs = await client.list_tools()
+                    tools = [McpTool(client, cfg.name, tool_def) for tool_def in tool_defs]
+                except BaseException:
+                    # 发现未完成时，stop_all 还无法接管这个连接。
+                    await client.close()
+                    raise
+                self._tools.extend(tools)
                 self._clients[cfg.name] = client
                 log.info(
                     "mcp: server '%s' connected, %d tool(s) discovered",

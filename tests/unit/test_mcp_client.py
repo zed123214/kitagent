@@ -5,17 +5,19 @@ import sys
 from collections.abc import AsyncIterator
 from copy import deepcopy
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 from pydantic import BaseModel
 
 from agent_runtime.core.bus.events import ToolCallFailedEvent, ToolCallFinishedEvent
+from agent_runtime.core.config import McpServerConfig
 from agent_runtime.core.context import ExecutionContext
 from agent_runtime.core.events.bus import EventBus
 from agent_runtime.core.llm.types import LlmResponse, ToolCallBlock
 from agent_runtime.core.loop import AgentLoop
-from agent_runtime.core.mcp.client import McpClient, McpToolError
+from agent_runtime.core.mcp.client import McpClient, McpToolDef, McpToolError
+from agent_runtime.core.mcp.server import McpServerManager
 from agent_runtime.core.mcp.tool import McpTool
 from agent_runtime.core.tools import invocation
 from agent_runtime.core.tools.registry import ToolRegistry
@@ -56,6 +58,80 @@ for line in sys.stdin:
         raise AssertionError(method)
     print(json.dumps(response), flush=True)
 """
+
+
+async def test_list_tools_follows_opaque_cursors_across_empty_page() -> None:
+    client = McpClient()
+    schema = {"type": "object", "properties": {"text": {"type": "string"}}}
+    client._call = AsyncMock(
+        side_effect=[
+            {"tools": [{"name": "first"}], "nextCursor": " a/b+= "},
+            {"tools": [], "nextCursor": ""},
+            {"tools": [{"name": "last", "description": "Echo", "inputSchema": schema}]},
+        ]
+    )
+
+    assert await client.list_tools() == [
+        McpToolDef("first", ""),
+        McpToolDef("last", "Echo", schema),
+    ]
+    assert client._call.await_args_list == [
+        call("tools/list", {}),
+        call("tools/list", {"cursor": " a/b+= "}),
+        call("tools/list", {"cursor": ""}),
+    ]
+
+
+@pytest.mark.parametrize("cursors", [["a", "b", "a"], [42]])
+async def test_list_tools_rejects_repeated_or_invalid_cursor(cursors: list[object]) -> None:
+    client = McpClient()
+    client._call = AsyncMock(side_effect=[{"tools": [], "nextCursor": c} for c in cursors])
+    with pytest.raises(McpToolError, match="nextCursor"):
+        await client.list_tools()
+    assert client._call.await_count == len(cursors)
+
+
+async def test_list_tools_bounds_pages_even_when_cursors_keep_changing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = McpClient()
+    monkeypatch.setattr(client, "_MAX_TOOL_PAGES", 2)
+    client._call = AsyncMock(side_effect=[{"tools": [], "nextCursor": c} for c in ("a", "b")])
+    with pytest.raises(McpToolError, match="exceeded 2 pages"):
+        await client.list_tools()
+    assert client._call.await_count == 2
+
+
+async def test_cancelled_discovery_closes_client_and_propagates_cancellation() -> None:
+    manager = McpServerManager()
+    client = AsyncMock(spec=McpClient)
+    client.list_tools.side_effect = asyncio.CancelledError
+    manager._connect = AsyncMock(return_value=client)
+    with pytest.raises(asyncio.CancelledError):
+        await manager.start_all([McpServerConfig("cancelled")])
+    client.close.assert_awaited_once()
+
+
+async def test_failed_next_page_closes_client_and_skips_partial_tools() -> None:
+    manager = McpServerManager()
+    failed = McpClient()
+    failed._call = AsyncMock(
+        side_effect=[
+            {"tools": [{"name": "partial"}], "nextCursor": "more"},
+            McpToolError("page unavailable"),
+        ]
+    )
+    failed.close = AsyncMock()
+    healthy = AsyncMock(spec=McpClient)
+    healthy.list_tools.return_value = [McpToolDef("echo", "Echo")]
+    manager._connect = AsyncMock(side_effect=[failed, healthy])
+    await manager.start_all([McpServerConfig("failed"), McpServerConfig("healthy")])
+    failed.close.assert_awaited_once()
+    assert [tool.name for tool in manager.get_tools()] == ["healthy__echo"]
+    healthy.close.assert_not_awaited()
+    await manager.stop_all()
+    healthy.close.assert_awaited_once()
+    failed.close.assert_awaited_once()
 
 
 @pytest.fixture
