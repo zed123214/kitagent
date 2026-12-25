@@ -14,7 +14,7 @@
 
 **中文** · [English](README.en.md)
 
-[快速开始](#quick-start) · [候选筛选](#operator-workflow) · [Ascend C 案例](#operator-demo) · [运行时架构](#architecture)
+[快速开始](#quick-start) · [候选筛选](#operator-workflow) · [Ascend C 案例](#operator-demo) · [运行时架构](#architecture) · [Agent 自进化](#harness-evolution)
 
 </div>
 
@@ -283,6 +283,30 @@ Web 网关持续连接 Core，刷新浏览器后可以继续观察正在执行�
 | **就绪后执行开销** | p95 **19.26 ms**，100 个样本，按 Core 总耗时减 Worker 命令耗时计算。 |
 
 [查看沙箱配置与验收复现入口 →](docs/kubernetes-sandbox.md#构建渲染与后续验收)
+
+<a id="harness-evolution"></a>
+
+## 从每日小模块优化到 Agent 自进化
+
+**如果明天的改动又引入了昨天的错误，测试能发现吗？** [12 个 PR 合入后](https://github.com/zed123214/kitagent/compare/e57729c...60e96e3)，相关的 159 项测试全部通过。我们从这一版分别复制出 12 份代码，每份只撤掉一个 PR 的运行时改动，保留相同的测试。**12 次回退都触发了对应的回归测试。**
+
+每天，外部 Codex 任务先检查最新 `main` 和待审 PR，再选一个小模块，在独立工作树里复现问题、补测试、验证修复。验证通过才提 PR，找不到有价值的改动就跳过。维护者决定是否合并。**合并后，后续迭代同时继承修复和回归测试。**
+
+| 问题 | 修复方法 | 新旧版本对照 |
+| --- | --- | --- |
+| [两个工具调用共用同一个 ID](https://github.com/zed123214/kitagent/pull/43)，结果无法配对 | 执行前检查本次回复中各调用的 ID，冲突就拒绝整批调用 | 用模拟响应测试 Loop 和 Graph。ID 冲突时，每个引擎启动的工具数从 **2 降到 0**。ID 不同时仍各启动 2 个 |
+| [断线重连只差最后一条事件](https://github.com/zed123214/kitagent/pull/39)，却把整份日志留在内存里 | 逐行校验整份日志，只保留游标之后的事件 | 32,768 条事件中只补发最后一条，Python 分配峰值从 **118.722 MiB** 降到 **0.508 MiB** |
+
+[查看 12 次回退的结果和离线复现命令 →](benchmarks/harness_regression/README.md)
+
+<details>
+<summary><strong>离递归自改进（RSI）还有哪一步？</strong></summary>
+
+这次实验测的是已知问题复发时的检出能力。当前由外部 Codex 改进 KitAgent 的运行时和测试，模型权重保持不变。
+
+借鉴 [STOP](https://arxiv.org/abs/2310.02304) 的思路，下一步可以检验 **KitAgent 能否改进自己的修复方法**。例如，把诊断步骤写成 [Skill](docs/skills-subagents-mcp.md#skills)，让 KitAgent 根据失败记录修改它。固定模型和工具调用预算，让新旧 Skill 在同一批留出任务上分别尝试修复。只有新版解决了更多任务且通过原有回归测试，才让它参与下一轮修复并提出下一版。任务是否解决由隐藏测试判定。
+
+</details>
 
 <a id="quick-start"></a>
 
