@@ -14,7 +14,7 @@
 
 [中文](README.md) · **English**
 
-[Quick start](#quick-start) · [Candidate selection](#operator-workflow) · [Ascend C kernels](#operator-demo) · [Runtime architecture](#architecture)
+[Quick start](#quick-start) · [Candidate selection](#operator-workflow) · [Ascend C kernels](#operator-demo) · [Runtime architecture](#architecture) · [Harness evolution](#harness-evolution)
 
 </div>
 
@@ -289,6 +289,30 @@ Sandbox validation completed on **September 9, 2026**, using **single-node kind 
 | **Execution overhead after Ready** | **19.26 ms** p95, 100 samples; Core duration minus Worker command duration. |
 
 [Sandbox configuration and validation walkthrough →](docs/kubernetes-sandbox.md#构建渲染与后续验收)
+
+<a id="harness-evolution"></a>
+
+## How daily fixes improve the agent harness
+
+**Would the tests catch yesterday’s bug if a new patch brought it back?** Starting from the same [snapshot after 12 PRs merged](https://github.com/zed123214/kitagent/compare/e57729c...60e96e3), we reversed one PR’s runtime changes at a time while keeping the tests fixed. The intact version passed all **159 relevant tests**. **All 12 reversions triggered the corresponding regression tests.**
+
+A daily Codex task runs outside KitAgent. It checks `main` and open PRs, picks one small module, reproduces a failure in an isolated worktree, adds a regression test, and checks the patch against the baseline. It opens a PR only for a worthwhile change that passes validation. A maintainer decides whether to merge. **Once the PR merges, future runs inherit both the fix and the regression tests.**
+
+| Problem | Change | Before and after |
+| --- | --- | --- |
+| [Two tool calls shared an ID](https://github.com/zed123214/kitagent/pull/43), making the results ambiguous. | Check call IDs within each response and reject the entire batch on a conflict. | With mocked responses, each engine (Loop and Graph) started **2 tools before the fix and 0 after** for duplicate IDs. Both still started 2 for distinct IDs. |
+| [A reconnect needed just the last event](https://github.com/zed123214/kitagent/pull/39), yet replay kept the entire log in memory. | Validate every line and retain only events after the cursor. | Replaying the last of 32,768 events reduced peak Python allocations from **118.722 MiB** to **0.508 MiB**. |
+
+[Per-PR results and offline reproduction →](benchmarks/harness_regression/README.md)
+
+<details>
+<summary><strong>What would recursive self-improvement (RSI) require?</strong></summary>
+
+This experiment measures detection of known regressions. Today, Codex updates KitAgent’s runtime and tests while the model weights stay fixed.
+
+An experiment inspired by [STOP](https://arxiv.org/abs/2310.02304) could ask **whether KitAgent can improve its own repair strategy**. Package the diagnostic steps as a [Skill](docs/skills-subagents-mcp.md#skills) and let KitAgent revise it using records of failed repairs. Compare both versions on the same held-out tasks with a fixed model and tool-call budget. If the new Skill solves more tasks as judged by hidden tests and still passes the regression suite, use it in the next round to make repairs and propose its successor.
+
+</details>
 
 <a id="quick-start"></a>
 
