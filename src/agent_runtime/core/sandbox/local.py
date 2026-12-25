@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import heapq
 import json
 import os
 import signal
+import stat
 import time
 import uuid
 from collections.abc import Coroutine
@@ -35,6 +37,18 @@ _MAX_CAPTURE_BYTES = 4 * _MAX_OUTPUT_BYTES
 _MAX_READ_BYTES = 512 * 1024
 _MAX_WRITE_BYTES = 1024 * 1024
 _MAX_ENTRIES = 200
+
+
+def _tree_entry(entry: os.DirEntry[str]) -> tuple[bool, str, bool]:
+    """Sort by file status and name, retaining the directory flag for display."""
+    try:
+        # A directory can be readable but not searchable. Keep the original stat check.
+        mode = entry.stat().st_mode
+    except OSError:
+        # Preserve pathlib's handling of symlink loops and other failed lookups.
+        path = Path(entry)
+        return path.is_file(), entry.name, path.is_dir()
+    return stat.S_ISREG(mode), entry.name, stat.S_ISDIR(mode)
 
 
 async def _drain_output(proc: asyncio.subprocess.Process, limit: int) -> bytearray:
@@ -217,19 +231,21 @@ class LocalSandboxRuntime:
             nonlocal count, truncated
             if depth > request.max_depth or count >= _MAX_ENTRIES:
                 return
-            entries = sorted(directory.iterdir(), key=lambda entry: (entry.is_file(), entry.name))
-            for index, entry in enumerate(entries):
+            # One extra sibling distinguishes an exact fit from a truncated tree.
+            with os.scandir(directory) as scan:
+                entries = heapq.nsmallest(_MAX_ENTRIES - count + 1, map(_tree_entry, scan))
+            for index, (_, name, is_dir) in enumerate(entries):
                 if count >= _MAX_ENTRIES:
                     lines.append(f"{prefix}... (truncated)")
                     truncated = True
                     return
                 connector = "└── " if index == len(entries) - 1 else "├── "
-                suffix = "/" if entry.is_dir() else ""
-                lines.append(f"{prefix}{connector}{entry.name}{suffix}")
+                suffix = "/" if is_dir else ""
+                lines.append(f"{prefix}{connector}{name}{suffix}")
                 count += 1
-                if entry.is_dir() and depth < request.max_depth:
+                if is_dir and depth < request.max_depth:
                     extension = "    " if index == len(entries) - 1 else "│   "
-                    walk(entry, depth + 1, prefix + extension)
+                    walk(directory / name, depth + 1, prefix + extension)
 
         walk(root, 1, "")
         return ListResult(content="\n".join(lines), truncated=truncated)

@@ -6,6 +6,7 @@ import asyncio
 import os
 import shlex
 import sys
+import tracemalloc
 from contextlib import nullcontext
 from io import BytesIO
 from pathlib import Path
@@ -122,6 +123,83 @@ async def test_local_tree_keeps_hidden_entries_sorting_depth_and_limit(tmp_path:
     truncated = await runtime.list_dir(ListRequest(context(runtime), str(tmp_path), max_depth=1))
     assert truncated.truncated
     assert len(truncated.content.splitlines()) == 202  # root + 200 entries + marker
+    await runtime.close()
+
+
+@pytest.mark.skipif(tracemalloc.is_tracing(), reason="requires an isolated allocation peak")
+async def test_local_tree_keeps_only_the_sorted_preview_of_a_wide_directory(tmp_path: Path) -> None:
+    runtime = LocalSandboxRuntime()
+    for index in reversed(range(4096)):
+        (tmp_path / f"entry-{index:04}").touch()
+    request = ListRequest(context(runtime), str(tmp_path), max_depth=1)
+
+    tracemalloc.start()
+    try:
+        result = await runtime.list_dir(request)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    await runtime.close()
+
+    assert result.truncated
+    assert result.content.splitlines()[1:] == [
+        *(f"├── entry-{index:04}" for index in range(200)),
+        "... (truncated)",
+    ]
+    # Keeping all 4096 paths and their sort keys exceeds this budget.
+    assert peak < 1024 * 1024
+
+
+async def test_local_tree_uses_the_remaining_limit_for_nested_entries(tmp_path: Path) -> None:
+    runtime = LocalSandboxRuntime()
+    child = tmp_path / "child"
+    child.mkdir()
+    for index in range(199):
+        (child / f"{index:03}").touch()
+    request = ListRequest(context(runtime), str(tmp_path))
+    exact = await runtime.list_dir(request)
+    assert not exact.truncated
+    assert exact.content.endswith("\n    └── 198")
+
+    (child / "199").touch()
+    over = await runtime.list_dir(request)
+    assert over.truncated
+    assert over.content.endswith("\n    ├── 198\n    ... (truncated)")
+    await runtime.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX directory permissions")
+async def test_local_tree_requires_search_permission_for_entries(tmp_path: Path) -> None:
+    runtime = LocalSandboxRuntime()
+    (tmp_path / "file").touch()
+    tmp_path.chmod(0o400)
+    try:
+        if os.access(tmp_path, os.X_OK):
+            pytest.skip("current user can search the directory regardless of its mode")
+        with pytest.raises(PermissionError):
+            await runtime.list_dir(ListRequest(context(runtime), str(tmp_path)))
+    finally:
+        tmp_path.chmod(0o700)
+        await runtime.close()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlinks")
+async def test_local_tree_preserves_file_directory_and_looping_symlinks(tmp_path: Path) -> None:
+    runtime = LocalSandboxRuntime()
+    (tmp_path / "file").touch()
+    (tmp_path / "dir").mkdir()
+    (tmp_path / "a-file").symlink_to("file")
+    (tmp_path / "z-dir").symlink_to("dir")
+    (tmp_path / "loop").symlink_to("loop")
+
+    result = await runtime.list_dir(ListRequest(context(runtime), str(tmp_path), max_depth=1))
+    assert result.content.splitlines()[1:] == [
+        "├── dir/",
+        "├── loop",
+        "├── z-dir/",
+        "├── a-file",
+        "└── file",
+    ]
     await runtime.close()
 
 
