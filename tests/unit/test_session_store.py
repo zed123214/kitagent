@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import os
+from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -95,6 +98,81 @@ def test_read_messages_trims_orphan_tool_use_tail(tmp_path: Path) -> None:
         run_id="run-1",
     )
     assert store.read_messages("sess-1") == [{"role": "user", "content": "hello"}]
+
+
+def test_write_compacted_keeps_original_if_second_row_cannot_be_encoded(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path)
+    store.append_message("sess-1", "user", "原文", run_id="run-1")
+    path = store.session_dir("sess-1") / "thread.jsonl"
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError):
+        store.write_compacted(
+            "sess-1",
+            [{"role": "user", "content": "摘要"}, {"role": "assistant", "content": "\ud800"}],
+        )
+
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("failure", ["fsync", "replace"])
+def test_write_compacted_preserves_original_on_io_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    store = SessionStore(tmp_path)
+    store.append_message("sess-1", "user", "original")
+    path = store.session_dir("sess-1") / "thread.jsonl"
+    before = path.read_bytes()
+    replace = os.replace
+
+    def fail_fsync(fd: int) -> None:
+        raise OSError("fsync failed")
+
+    def fail_replace(source: Path, target: Path) -> None:
+        if target == path:
+            assert path.read_bytes() == before
+            raise OSError("replace failed")
+        replace(source, target)
+
+    if failure == "fsync":
+        monkeypatch.setattr(os, "fsync", fail_fsync)
+    else:
+        monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError, match=f"{failure} failed"):
+        store.write_compacted("sess-1", [{"role": "user", "content": "summary"}])
+
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_write_compacted_keeps_both_backups_in_same_second(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path)
+    store.append_message("sess-1", "user", "原文", run_id="run-1")
+    path = store.session_dir("sess-1") / "thread.jsonl"
+    before = path.read_bytes()
+    latest = [{"role": "user", "content": "第二次摘要"}]
+    with patch("agent_runtime.core.session.store.datetime") as clock:
+        clock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
+        store.write_compacted("sess-1", [{"role": "user", "content": "第一次摘要"}])
+        first = path.read_bytes()
+        store.write_compacted("sess-1", latest)
+
+    backups = list(path.parent.glob("thread_*.jsonl.bak"))
+    assert len(backups) == 2
+    assert {p.read_bytes() for p in backups} == {before, first}
+    assert store.read_messages_strict("sess-1") == latest
+
+
+def test_write_compacted_without_existing_thread_skips_backup(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path)
+    directory = store.session_dir("sess-1")
+    directory.mkdir()
+    messages = [{"role": "user", "content": "summary"}]
+    store.write_compacted("sess-1", messages)
+
+    assert store.read_messages_strict("sess-1") == messages
+    assert list(directory.iterdir()) == [directory / "thread.jsonl"]
 
 
 # 功能：验证 notes.md 不存在时读为空，追加笔记后能读到内容和 run_id
