@@ -146,6 +146,72 @@ async def test_background_returns_run_id(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_background_reports_event_log_open_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent_runtime.core.subagent.tool.new_run_id", lambda: "child")
+    (tmp_path / "child" / "events.jsonl").mkdir(parents=True)
+    provider = _make_provider()
+    tool, registry, _ = _make_tool(tmp_path, provider)
+
+    with pytest.raises(OSError, match="events.jsonl") as error:
+        await asyncio.wait_for(
+            tool.invoke(
+                {"description": "log failure", "prompt": "test", "run_in_background": True}
+            ),
+            timeout=2.0,
+        )
+
+    [(task, context)] = registry.all()
+    assert task.exception() is error.value
+    assert context.status == "failed"
+    assert context.reason == "subagent_error"
+    provider.chat.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_background_cancelled_before_first_child_step(tmp_path: Path) -> None:
+    provider = _make_provider()
+    tool, registry, _ = _make_tool(tmp_path, provider)
+
+    # Queue shutdown behind the spawn but ahead of the child it will schedule.
+    spawn = asyncio.create_task(
+        tool.invoke({"description": "cancel", "prompt": "test", "run_in_background": True})
+    )
+    shutdown = asyncio.create_task(registry.cancel_all())
+    await asyncio.wait_for(shutdown, timeout=2.0)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(spawn, timeout=2.0)
+
+    [(task, context)] = registry.all()
+    assert task.cancelled()
+    assert context.status == "failed"
+    assert context.reason == "cancelled"
+    provider.chat.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_background_failure_after_start_is_reported_by_agent_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(AgentLoop, "run", AsyncMock(side_effect=RuntimeError("loop failed")))
+    tool, registry, _ = _make_tool(tmp_path)
+
+    result = await asyncio.wait_for(
+        tool.invoke({"description": "fail fast", "prompt": "test", "run_in_background": True}),
+        timeout=2.0,
+    )
+    assert not result.is_error
+    run_id = _child_run_id(result.content)
+    [(task, _)] = registry.all()
+    await asyncio.wait({task}, timeout=2.0)
+
+    failure = await AgentResultTool(registry).invoke({"run_id": run_id})
+    assert failure.is_error
+    assert "loop failed" in failure.content
+
+
+@pytest.mark.asyncio
 async def test_background_lifecycle_events_are_replayable(
     tmp_path: Path,
 ) -> None:

@@ -171,6 +171,20 @@ class SpawnAgentTool(BaseTool):
                 )
             )
             self._task_registry.register(child_run_id, task, child_context)
+
+            def _on_early_exit(child: asyncio.Task[None]) -> None:
+                # Opening the event log can fail before _run_child reaches its
+                # startup handler. A cancelled task may never enter it at all.
+                if started_ready.done():
+                    return
+                if child.cancelled():
+                    started_ready.cancel()
+                else:
+                    started_ready.set_exception(
+                        child.exception() or RuntimeError("Subagent exited before startup")
+                    )
+
+            task.add_done_callback(_on_early_exit)
             try:
                 # Preserve the existing observable ordering: started is durable and
                 # bridged before the background spawn tool returns its run ID.
@@ -179,7 +193,11 @@ class SpawnAgentTool(BaseTool):
                 if not task.done():
                     task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
+                if not child_context.is_done():
+                    child_context.mark_failed("cancelled" if task.cancelled() else "subagent_error")
                 raise
+            finally:
+                task.remove_done_callback(_on_early_exit)
             return ToolResult(
                 content=(
                     f"Subagent started in background. run_id={child_run_id}. "
