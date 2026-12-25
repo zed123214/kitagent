@@ -19,6 +19,17 @@ class IpcError(RuntimeError):
         self.code = code
 
 
+def _response_error(error: object) -> IpcError:
+    if not isinstance(error, dict):
+        return IpcError(-1, "Invalid JSON-RPC error response")
+    code = error.get("code")
+    message = error.get("message")
+    return IpcError(
+        code if type(code) is int else -1,
+        message if isinstance(message, str) else "unknown",
+    )
+
+
 class SocketClient:
     def __init__(self, host: str, port: int) -> None:
         self._host = host
@@ -89,23 +100,27 @@ class SocketClient:
     # 解析单行消息并路由到 pending future（RPC 响应）或 event handler（服务器推送）
     async def _dispatch(self, line: bytes) -> None:
         try:
-            msg: dict[str, Any] = json.loads(line)
-        except json.JSONDecodeError:
+            msg = json.loads(line)
+        except (ValueError, RecursionError):
+            return
+        if not isinstance(msg, dict):
             return
 
         if "jsonrpc" in msg:
-            req_id: str | None = msg.get("id")
-            if req_id and req_id in self._pending:
-                fut = self._pending.pop(req_id)
-                if not fut.done():
-                    if "error" in msg:
-                        err = msg["error"]
-                        fut.set_exception(
-                            IpcError(err.get("code", -1), err.get("message", "unknown"))
-                        )
-                    else:
-                        fut.set_result(msg.get("result") or {})
+            req_id = msg.get("id")
+            if not isinstance(req_id, str):
+                return
+            # 由 send_command 在 finally 中移除，避免解析异常时遗漏仍在等待的请求。
+            fut = self._pending.get(req_id)
+            if fut is None or fut.done():
+                return
+            if "error" in msg:
+                fut.set_exception(_response_error(msg["error"]))
+            else:
+                fut.set_result(msg.get("result") or {})
         elif msg.get("kind") == "event":
-            event_data: dict[str, Any] = msg.get("event", {})
+            event_data = msg.get("event")
+            if not isinstance(event_data, dict):
+                return
             for handler in self._event_handlers:
                 await handler(event_data)
