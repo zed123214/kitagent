@@ -13,6 +13,7 @@ import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from agent_runtime.core.sandbox.file_preview import read_file_preview
 from agent_runtime.core.sandbox.models import FileResult, ListResult
 
 _DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -68,12 +69,7 @@ class Workspace:
                 with os.fdopen(fd, "rb") as stream:
                     if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                         raise ValueError("Only regular text files are supported")
-                    raw = stream.read(512 * 1024 + 1)
-            truncated = len(raw) > 512 * 1024
-            text = raw[: 512 * 1024].decode("utf-8", errors="replace")
-            if truncated:
-                text += "\n[truncated at 512 KiB]"
-            return FileResult(content=text, truncated=truncated)
+                    return read_file_preview(stream, marker="\n[truncated at 512 KiB]")
         except (OSError, ValueError) as exc:
             return FileResult(
                 content=f"Cannot read {path}: {exc}", is_error=True, error_type="file_error"

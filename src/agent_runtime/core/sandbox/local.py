@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Coroutine
 from pathlib import Path
 
+from agent_runtime.core.sandbox.file_preview import read_file_preview
 from agent_runtime.core.sandbox.models import (
     ExecRequest,
     ExecResult,
@@ -34,7 +35,6 @@ _MAX_OUTPUT_BYTES = 64 * 1024
 # Truncation is triggered by bytes, but the preview keeps that many characters.
 # Four bytes per character cover even an all-astral UTF-8 prefix.
 _MAX_CAPTURE_BYTES = 4 * _MAX_OUTPUT_BYTES
-_MAX_READ_BYTES = 512 * 1024
 _MAX_WRITE_BYTES = 1024 * 1024
 _MAX_ENTRIES = 200
 
@@ -195,12 +195,7 @@ class LocalSandboxRuntime:
         self._check_open()
         path = self._path(request.path)
         with path.open("rb") as stream:
-            raw = stream.read(_MAX_READ_BYTES + 1)
-        truncated = len(raw) > _MAX_READ_BYTES
-        content = raw[:_MAX_READ_BYTES].decode("utf-8", errors="replace")
-        if truncated:
-            content += "\n[truncated]"
-        return FileResult(content=content, truncated=truncated)
+            return read_file_preview(stream, marker="\n[truncated]")
 
     async def write_text(self, request: WriteRequest) -> FileResult:
         self._check_open()

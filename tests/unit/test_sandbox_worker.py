@@ -204,6 +204,30 @@ def test_symlink_swap_at_open_cannot_escape_workspace(
         workspace.close()
 
 
+@pytest.mark.parametrize(
+    ("tail", "expected", "truncated"),
+    [
+        ("😀".encode(), "\n[truncated at 512 KiB]", True),
+        ("😀".encode()[:3], "\ufffd", False),
+        ("界!".encode(), "界\n[truncated at 512 KiB]", True),
+        ("\ufffd!".encode(), "\ufffd\n[truncated at 512 KiB]", True),
+    ],
+)
+def test_workspace_read_distinguishes_preview_limit_from_eof(
+    tmp_path: Path, tail: bytes, expected: str, truncated: bool
+) -> None:
+    prefix = "x" * (512 * 1024 - 3)
+    (tmp_path / "data").write_bytes(prefix.encode() + tail)
+    workspace = Workspace(str(tmp_path))
+    try:
+        result = workspace.read("data")
+    finally:
+        workspace.close()
+
+    assert result.truncated is truncated
+    assert result.content == prefix + expected
+
+
 def test_files_contract_and_no_follow_final_component(tmp_path: Path) -> None:
     root = tmp_path / "workspace"
     root.mkdir()
