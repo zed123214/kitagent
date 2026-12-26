@@ -66,6 +66,23 @@ async def test_local_read_replaces_invalid_bytes_and_reports_truncation(tmp_path
     await runtime.close()
 
 
+@pytest.mark.parametrize(
+    ("char", "remaining"), [("é", 1), ("界", 1), ("界", 2), ("😀", 1), ("😀", 2), ("😀", 3)]
+)
+async def test_local_read_omits_only_the_split_character(
+    tmp_path: Path, char: str, remaining: int
+) -> None:
+    runtime = LocalSandboxRuntime()
+    target = tmp_path / "data"
+    prefix = "x" * (512 * 1024 - remaining - 1)
+    target.write_bytes(prefix.encode() + b"\xff" + char.encode())
+    result = await runtime.read_text(ReadRequest(context(runtime), str(target)))
+    await runtime.close()
+
+    assert result.truncated
+    assert result.content == prefix + "\ufffd\n[truncated]"
+
+
 async def test_local_read_stops_after_one_extra_byte() -> None:
     runtime = LocalSandboxRuntime()
     limit = 512 * 1024
