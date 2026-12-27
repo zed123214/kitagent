@@ -371,6 +371,36 @@ async def test_close_retry_repeats_resource_cleanup_after_closed_meta(
     assert calls == 2
 
 
+@pytest.mark.parametrize(
+    "following",
+    [
+        {"run_id": "other", "type": "llm.token"},
+        {"run_id": "run-1", "type": "run.finished", "status": "success"},
+    ],
+    ids=["foreign-row-after-terminal", "duplicate-terminal"],
+)
+async def test_recovery_requires_a_unique_terminal_at_the_end(
+    tmp_path: Path, following: dict[str, str]
+) -> None:
+    app = CoreApp()
+    app._sessions_root = tmp_path
+    run = SimpleNamespace(session_id="session", run_id="run-1")
+    path = app._recovery_event_path(run.session_id, run.run_id)
+    path.parent.mkdir(parents=True)
+    # Legacy rows have no event_seq, so comparing cursors cannot establish finality.
+    path.write_text(
+        '{"run_id":"run-1","type":"run.finished","status":"success"}\n'
+        + json.dumps(following)
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(HandlerError) as conflict:
+        await app._reconcile_interrupted_run(run)
+    assert conflict.value.code == RECOVERY_CONFLICT
+    assert conflict.value.data == {"code": "lifecycle_conflict"}
+
+
 async def test_persisted_session_closed_terminal_wins_and_clears_resources(
     tmp_path: Path,
 ) -> None:

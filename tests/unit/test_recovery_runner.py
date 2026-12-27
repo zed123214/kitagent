@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tracemalloc
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from pydantic import BaseModel
 
-from agent_runtime.core.bus.events import RunFinishedEvent
+from agent_runtime.core.bus.events import LlmTokenEvent, RunFinishedEvent, RunStartedEvent
 from agent_runtime.core.config import RuntimeConfig
 from agent_runtime.core.context import ExecutionContext
 from agent_runtime.core.engine.base import EngineRunConfig, RunOutcome, RunSuspension
@@ -354,6 +355,57 @@ async def test_runner_preserves_one_logical_lifecycle_across_suspension(tmp_path
     assert manifest.status == "success"
     assert manifest.event_seq == 4
     assert manifest.transcript_commit_count == 1
+
+
+@pytest.mark.skipif(tracemalloc.is_tracing(), reason="requires an isolated allocation peak")
+async def test_resume_does_not_retain_previous_token_payloads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("agent_runtime.core.runner.load_context_file", lambda _: "")
+    path = tmp_path / "run-recovery" / "events.jsonl"
+    path.parent.mkdir()
+    with path.open("w", encoding="utf-8") as stream:
+        start = RunStartedEvent(run_id="run-recovery", goal="recover me", ts=_now())
+        stream.write(start.model_dump_json(exclude_none=True) + "\n")
+        for seq in range(1, 257):
+            token = LlmTokenEvent(run_id=start.run_id, event_seq=seq, token="x" * 8192, ts=_now())
+            stream.write(token.model_dump_json() + "\n")
+        other = RunFinishedEvent(
+            run_id="other", status="success", steps=1, event_seq=257, ts=_now()
+        )
+        stream.write(other.model_dump_json() + "\n")
+    original_size = path.stat().st_size
+    config = RuntimeConfig()
+    config.agent.engine = "graph"
+    runner = AgentRunner(
+        config,
+        provider=_UnusedProvider(),  # type: ignore[arg-type]
+        engine_resolver=lambda name: lambda *args, **kwargs: _SuspendThenFinishEngine(),
+        runs_dir=tmp_path,
+    )
+    tracemalloc.start()
+    try:
+        result = await runner.run_and_capture(
+            "recover me",
+            run_id="run-recovery",
+            resume=True,
+            resume_value="allow_once",
+            expected_checkpoint_revision="revision-1",
+            resume_epoch=1,
+        )
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert result.status == "success"
+    with path.open("rb") as stream:
+        stream.seek(original_size)
+        appended = [json.loads(line) for line in stream]
+    assert [(row["type"], row["event_seq"]) for row in appended] == [
+        ("run.resumed", 258),
+        ("run.finished", 259),
+    ]
+    assert peak < original_size
 
 
 @pytest.mark.asyncio

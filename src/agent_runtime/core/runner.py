@@ -30,7 +30,7 @@ from agent_runtime.core.engine.base import (
 from agent_runtime.core.engine.router import EngineResolver, EngineRouter
 from agent_runtime.core.events.bus import EventBus, EventHandler
 from agent_runtime.core.events.writer import EventWriter
-from agent_runtime.core.graph.event_log import read_event_log
+from agent_runtime.core.graph.event_log import read_run_event_summary
 from agent_runtime.core.graph.recovery import RecoveryStore
 from agent_runtime.core.llm.base import LLMProvider
 from agent_runtime.core.llm.factory import create_provider
@@ -223,13 +223,8 @@ class AgentRunner:
             raise RuntimeError("close_suspended requires a RecoveryStore")
         recovery_store = self._recovery_store
         event_path = store.runs_dir(session.id) / run_id / "events.jsonl"
-        snapshot = read_event_log(event_path, repair_tail=True)
-        terminal_rows = [
-            event
-            for event in snapshot.events
-            if event.get("run_id") == run_id and event.get("type") == "run.finished"
-        ]
-        if len(terminal_rows) > 1:
+        summary = read_run_event_summary(event_path, run_id, repair_tail=True)
+        if summary.terminal_count > 1:
             raise ExecutionEngineContractError(
                 engine="graph",
                 message=f"Run {run_id!r} has more than one persisted terminal event.",
@@ -237,8 +232,8 @@ class AgentRunner:
         terminal_status: TerminalStatus = "failed"
         terminal_reason: str | None = "session_closed"
         terminal_steps = 0
-        if terminal_rows:
-            row = terminal_rows[0]
+        row = summary.terminal_event
+        if row is not None:
             raw_status = row.get("status")
             if raw_status not in ("success", "failed"):
                 raise ExecutionEngineContractError(
@@ -264,7 +259,7 @@ class AgentRunner:
                     session.id,
                     run_id,
                 )
-                if not terminal_rows:
+                if summary.terminal_event is None:
                     await bus.publish(
                         RunFinishedEvent(
                             run_id=run_id,
@@ -391,14 +386,9 @@ class AgentRunner:
             notes = ""
         run_path.mkdir(parents=True, exist_ok=True)
         event_path = run_path / "events.jsonl"
-        event_snapshot = read_event_log(event_path, repair_tail=True)
-        lifecycle_types = [
-            str(event.get("type", ""))
-            for event in event_snapshot.events
-            if event.get("run_id") == run_id
-        ]
-        has_started = "run.started" in lifecycle_types
-        has_finished = "run.finished" in lifecycle_types
+        summary = read_run_event_summary(event_path, run_id, repair_tail=True)
+        has_started = summary.has_started
+        has_finished = summary.terminal_event is not None
         if not resume and has_started:
             raise ExecutionEngineContractError(
                 engine=self._config.agent.engine,
@@ -534,7 +524,7 @@ class AgentRunner:
                     trace_event_limit=self._config.graph.trace_event_limit,
                     expected_checkpoint_revision=expected_checkpoint_revision,
                     resume_value=resume_value,
-                    event_seq=event_snapshot.last_event_seq,
+                    event_seq=summary.last_event_seq,
                     durable_recovery=durable_recovery,
                 )
                 engine_result = await (engine.resume if resume else engine.run)(
