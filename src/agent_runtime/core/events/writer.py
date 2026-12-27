@@ -8,7 +8,7 @@ from typing import IO
 from pydantic import BaseModel
 
 from agent_runtime.core.events.bus import EventBus
-from agent_runtime.core.graph.event_log import EventSequenceError, read_event_log
+from agent_runtime.core.graph.event_log import EventSequenceError, read_event_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +27,7 @@ class EventWriter:
     # 打开事件文件（追加模式），供 async with 使用
     async def __aenter__(self) -> EventWriter:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        snapshot = read_event_log(self._path, repair_tail=True)
-        self._last_event_seq = snapshot.last_event_seq
+        self._last_event_seq = read_event_cursor(self._path, repair_tail=True)
         self._file = open(self._path, "a", encoding="utf-8", newline="\n")
         return self
 

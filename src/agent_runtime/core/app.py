@@ -58,7 +58,13 @@ from agent_runtime.core.config import (
 from agent_runtime.core.engine.router import EngineRouter
 from agent_runtime.core.events.bus import EventBus
 from agent_runtime.core.events.writer import EventWriter
-from agent_runtime.core.graph.event_log import EventLogError, read_event_log
+from agent_runtime.core.graph.event_log import (
+    EventLogError,
+    RunEventSummary,
+    read_event_cursor,
+    read_event_log,
+    read_run_event_summary,
+)
 from agent_runtime.core.graph.recovery import (
     CapabilityRejectedError,
     RecoveryConflictError,
@@ -439,7 +445,7 @@ class CoreApp:
             )
         event_path = self._sessions_root / run.session_id / "runs" / run.run_id / "events.jsonl"
         try:
-            durable_event_seq = read_event_log(event_path, repair_tail=True).last_event_seq
+            durable_event_seq = read_event_cursor(event_path, repair_tail=True)
         except EventLogError as exc:
             raise HandlerError(
                 EVENT_LOG_ERROR,
@@ -473,10 +479,11 @@ class CoreApp:
     def _recovery_event_path(self, session_id: str, run_id: str) -> Path:
         return self._sessions_root / session_id / "runs" / run_id / "events.jsonl"
 
-    def _read_recovery_events(self, session_id: str, run_id: str) -> Any:
+    def _read_recovery_events(self, session_id: str, run_id: str) -> RunEventSummary:
         try:
-            return read_event_log(
+            return read_run_event_summary(
                 self._recovery_event_path(session_id, run_id),
+                run_id,
                 repair_tail=True,
             )
         except EventLogError as exc:
@@ -487,34 +494,27 @@ class CoreApp:
             ) from exc
 
     @staticmethod
-    def _persisted_terminal_event(snapshot: Any, run_id: str) -> dict[str, Any] | None:
-        finished = [
-            event
-            for event in snapshot.events
-            if event.get("run_id") == run_id and event.get("type") == "run.finished"
-        ]
-        if not finished:
+    def _persisted_terminal_event(snapshot: RunEventSummary) -> dict[str, Any] | None:
+        finished = snapshot.terminal_event
+        if finished is None:
             return None
-        if len(finished) != 1 or snapshot.events[-1] is not finished[0]:
+        if (
+            snapshot.terminal_count != 1
+            or not snapshot.terminal_is_last
+            or finished.get("status") not in {"success", "failed"}
+        ):
             raise HandlerError(
                 RECOVERY_CONFLICT,
                 "run lifecycle conflicts with recovery metadata",
                 {"code": "lifecycle_conflict"},
             )
-        status = finished[0].get("status")
-        if status not in {"success", "failed"}:
-            raise HandlerError(
-                RECOVERY_CONFLICT,
-                "run lifecycle conflicts with recovery metadata",
-                {"code": "lifecycle_conflict"},
-            )
-        return dict(finished[0])
+        return dict(finished)
 
     async def _repair_terminal_manifest(
         self,
         run: Any,
         state: Any,
-        snapshot: Any,
+        snapshot: RunEventSummary,
         terminal_event: dict[str, Any],
     ) -> Any:
         """Make an already-durable terminal event authoritative after a crash."""
@@ -558,7 +558,7 @@ class CoreApp:
             await self._delete_session_resources(run.session_id)
         return terminal
 
-    async def _fail_run_without_checkpoint(self, run: Any, snapshot: Any) -> Any:
+    async def _fail_run_without_checkpoint(self, run: Any, snapshot: RunEventSummary) -> Any:
         """Close the create_run-before-first-checkpoint crash window durably."""
 
         assert self._recovery_store is not None
@@ -566,11 +566,7 @@ class CoreApp:
         bus = EventBus(correlation_id=run.run_id, session_id=run.session_id)
         async with EventWriter(event_path, run_id=run.run_id) as writer:
             writer.subscribe(bus)
-            has_started = any(
-                event.get("run_id") == run.run_id and event.get("type") == "run.started"
-                for event in snapshot.events
-            )
-            if not has_started:
+            if not snapshot.has_started:
                 goal = ""
                 try:
                     messages = SessionStore(self._sessions_root).read_messages_strict(
@@ -593,7 +589,7 @@ class CoreApp:
                 )
             )
         refreshed = self._read_recovery_events(run.session_id, run.run_id)
-        terminal_event = self._persisted_terminal_event(refreshed, run.run_id)
+        terminal_event = self._persisted_terminal_event(refreshed)
         assert terminal_event is not None
         return await self._repair_terminal_manifest(run, None, refreshed, terminal_event)
 
@@ -601,7 +597,7 @@ class CoreApp:
         """Reconcile one process-loss run without executing Graph or tools."""
 
         snapshot = self._read_recovery_events(run.session_id, run.run_id)
-        terminal_event = self._persisted_terminal_event(snapshot, run.run_id)
+        terminal_event = self._persisted_terminal_event(snapshot)
         state = await self._latest_graph_state(run.session_id, run.run_id)
         if terminal_event is not None:
             return await self._repair_terminal_manifest(run, state, snapshot, terminal_event)
