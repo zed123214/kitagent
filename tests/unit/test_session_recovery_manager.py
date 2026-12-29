@@ -120,6 +120,59 @@ async def _suspended_manager(
     return manager, store, recovery, runner, session.id, run_id
 
 
+@pytest.mark.parametrize(
+    ("bad_row", "code"),
+    [
+        (b'{"role":"assistant"}', "transcript_corruption"),
+        (b'{"role":"assistant","content":[{"type":"tool_use","id":"t1"}]}', "transcript_conflict"),
+        (b"{broken", "transcript_corruption"),
+    ],
+    ids=["missing-content", "orphan-tool-use", "invalid-json"],
+)
+async def test_rejected_durable_turn_preserves_history_and_emits_no_events(
+    tmp_path: Path, bad_row: bytes, code: str
+) -> None:
+    store = SessionStore(tmp_path / "sessions")
+    recovery = RecoveryStore(tmp_path / "recovery.sqlite3")
+    runner = _DurableRunner(recovery)
+    bus = EventBus()
+    manager = SessionManager(
+        store,
+        lambda: runner,  # type: ignore[arg-type]
+        bus,
+        recovery_store=recovery,
+    )
+    session = await manager.create(mode="chat", durable=True)
+    sid = session.id
+    manager.hydrate_recovery(sid, None)
+    path = store.session_dir(sid) / "thread.jsonl"
+    original = bad_row + b"\n" + b'{"partial":'
+    path.write_bytes(original)
+    events: list[str] = []
+
+    async def collect(event: Any) -> None:
+        events.append(event.type)
+
+    bus.subscribe(collect)
+    for _ in range(2):
+        with pytest.raises(HandlerError) as error:
+            await manager.send_message(sid, "retry")
+        assert error.value.code == SESSION_STATE_ERROR
+        assert error.value.data == {"code": code}
+
+    assert path.read_bytes() == original
+    assert events == []
+    assert await recovery.latest_unfinished_run(sid) is None
+    assert runner.run_calls == []
+
+    # Once repaired, the same input is accepted exactly once.
+    path.write_bytes(b"")
+    await manager.send_message(sid, "retry")
+    assert store.read_messages_strict(sid) == [{"role": "user", "content": "retry"}]
+    assert events == ["session.resumed", "session.message_received"]
+    assert len(runner.run_calls) == 1
+
+
 async def test_durable_suspension_persists_meta_and_blocks_a_second_run(
     tmp_path: Path,
 ) -> None:

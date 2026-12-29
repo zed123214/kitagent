@@ -182,14 +182,14 @@ class SessionManager:
                     raise RuntimeError("durable session requires a RecoveryStore")
                 if await self._recovery_store.latest_unfinished_run(sid) is not None:
                     raise HandlerError(SESSION_SUSPENDED, "session has an unfinished run")
+                # Reject broken history before announcing a resume or persisting the new turn.
+                self._read_durable_history(sid)
 
             if session.status == "waiting_for_input":
                 await self._bus.publish(SessionResumedEvent(session_id=sid, ts=_now()))
 
             try:
                 self._store.append_message(sid, "user", content)
-                if session.durable:
-                    self._store.read_messages_strict(sid)
             except TranscriptStoreError as exc:
                 raise HandlerError(
                     SESSION_STATE_ERROR,
@@ -398,14 +398,7 @@ class SessionManager:
                 session.run_ids.append(run.run_id)
             session.updated_at = _now()
             self._store.write_meta(session)
-            try:
-                messages = self._store.read_messages_strict(sid)
-            except TranscriptStoreError as exc:
-                raise HandlerError(
-                    SESSION_STATE_ERROR,
-                    "session transcript is not recoverable",
-                    {"code": exc.code},
-                ) from exc
+            messages = self._read_durable_history(sid)
             goal = next(
                 (
                     str(message.get("content", ""))
@@ -618,6 +611,16 @@ class SessionManager:
     async def get_history(self, sid: str) -> list[dict[str, Any]]:
         self._get_session(sid)
         return self._store.read_messages(sid)
+
+    def _read_durable_history(self, sid: str) -> list[dict[str, Any]]:
+        try:
+            return self._store.read_messages_strict(sid)
+        except TranscriptStoreError as exc:
+            raise HandlerError(
+                SESSION_STATE_ERROR,
+                "session transcript is not recoverable",
+                {"code": exc.code},
+            ) from exc
 
     # 从内存索引取 session，不存在时抛 JSON-RPC 结构化错误
     def _get_session(self, sid: str) -> Session:
