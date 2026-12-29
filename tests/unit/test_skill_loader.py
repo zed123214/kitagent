@@ -70,9 +70,55 @@ allowed_tools:
     skill = _parse_skill_file(p)
     assert skill.name == "custom"
     assert skill.description == "自定义 skill 测试"
-    assert "read_file" in skill.allowed_tools
-    assert "bash" in skill.allowed_tools
+    assert skill.allowed_tools == ["read_file", "bash"]
     assert "$ARGUMENTS" in skill.system_prompt_template
+
+
+@pytest.mark.parametrize(
+    ("frontmatter", "expected"),
+    [
+        ("tags:\n  - bash\nexamples:\n  - read_file", []),
+        (
+            "tags:\n  - bash\nallowed_tools:\n  - read_file\nexamples:\n  - write_file",
+            ["read_file"],
+        ),
+        ("allowed_tools:\n  - read_file\nmetadata:\n  allowed_tools:\n    - bash", ["read_file"]),
+        (
+            "allowed_tools:\n- read_file\n\n# keep both\n- list_dir\ntags:\n- bash",
+            ["read_file", "list_dir"],
+        ),
+        (
+            '"allowed_tools" : # tools\n  - read_file\nallowed_tools:legacy:\n  - bash',
+            ["read_file"],
+        ),
+        ("'allowed_tools':\n  - list_dir", ["list_dir"]),
+        ("allowed_tools :\n  - read_file", ["read_file"]),
+    ],
+    ids=[
+        "no-tools",
+        "adjacent-lists",
+        "nested-key",
+        "unindented-with-comment",
+        "quoted-key-and-similar-key",
+        "single-quoted-key",
+        "space-before-colon",
+    ],
+)
+def test_only_allowed_tools_list_selects_tools(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, frontmatter: str, expected: list[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    skills = tmp_path / ".agentrt" / "skills"
+    skills.mkdir(parents=True)
+    (skills / "demo.md").write_text(
+        f"---\n{frontmatter}\ndescription: Demo\n---\nInspect $ARGUMENTS\n", encoding="utf-8"
+    )
+
+    skill = SkillLoader().resolve("demo")
+    assert skill is not None
+    assert skill.allowed_tools == expected
+    assert skill.description == "Demo"
+    assert skill.system_prompt_template == "Inspect $ARGUMENTS"
 
 
 # 功能：无 frontmatter 的 Markdown 文件仍可加载，allowed_tools 为空列表

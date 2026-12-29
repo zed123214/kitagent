@@ -14,6 +14,7 @@ class Skill:
 
 
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
+_ALLOWED_TOOLS_RE = re.compile(r"""(?:allowed_tools|'allowed_tools'|"allowed_tools")\s*:(?:\s|$)""")
 
 
 # 解析 Markdown skill 文件，提取 frontmatter 和正文 system prompt
@@ -29,10 +30,17 @@ def _parse_skill_file(path: Path) -> Skill:
         front = m.group(1)
         body = text[m.end() :]
         lines = front.splitlines()
+        root_indent: int | None = None
         i = 0
         while i < len(lines):
             line = lines[i]
             stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                i += 1
+                continue
+            indent = len(line) - len(line.lstrip())
+            if root_indent is None:
+                root_indent = indent
             if stripped.startswith("name:"):
                 name = stripped[len("name:") :].strip().strip('"').strip("'")
             elif stripped.startswith("description:"):
@@ -51,10 +59,17 @@ def _parse_skill_file(path: Path) -> Skill:
                     continue
                 else:
                     description = val
-            elif stripped.startswith("allowed_tools:"):
-                pass
-            elif stripped.startswith("- "):
-                allowed_tools.append(stripped[2:].strip())
+            elif indent == root_indent and _ALLOWED_TOOLS_RE.match(stripped):
+                # 只读顶层 allowed_tools 的连续列表，遇到下一个字段交回外层解析。
+                i += 1
+                while i < len(lines):
+                    item = lines[i].strip()
+                    if item.startswith("- "):
+                        allowed_tools.append(item[2:].strip())
+                    elif item and not item.startswith("#"):
+                        break
+                    i += 1
+                continue
             i += 1
 
     return Skill(
