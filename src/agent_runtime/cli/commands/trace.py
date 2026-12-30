@@ -120,13 +120,17 @@ def _print_record(record: TraceRecord) -> None:
     print(f"{ts}  {direction_str}  {kind_str}  {'  '.join(parts)}")
 
 
+def _as_dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
 # 从 data 字段提取关键摘要（不输出大型 payload）
 def _summarize(record: TraceRecord) -> str:
     data = record.data
     kind = record.kind
 
     if kind == "command":
-        params = data.get("params", {})
+        params = _as_dict(data.get("params"))
         goal = str(params.get("goal", ""))
         suffix = f'  goal="{goal[:50]}"' if goal else ""
         return f"method={data.get('method')}{suffix}"
@@ -134,11 +138,15 @@ def _summarize(record: TraceRecord) -> str:
     if kind == "response":
         result = data.get("result", {})
         if isinstance(result, dict) and "run_id" in result:
-            return f"run_id={result['run_id'][:8]}"
+            run_id = result["run_id"]
+            # 恢复尚未开始运行的会话时，session.resume 会显式返回 null。
+            if run_id is None:
+                return "run_id=null"
+            return f"run_id={run_id[:8]}" if isinstance(run_id, str) else "run_id=?"
         return str(result)[:60]
 
     if kind == "error":
-        err = data.get("error", {})
+        err = _as_dict(data.get("error"))
         return f"code={err.get('code')}  {err.get('message', '')}"
 
     if kind == "push":
@@ -155,7 +163,7 @@ def _summarize(record: TraceRecord) -> str:
         return f"msgs={count}  tools={tc}"
 
     if kind == "api_response":
-        usage = data.get("usage", {})
+        usage = _as_dict(data.get("usage"))
         return (
             f"stop={data.get('stop_reason')}  "
             f"latency={data.get('latency_ms')}ms  "
