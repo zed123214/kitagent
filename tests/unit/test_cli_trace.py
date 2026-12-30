@@ -7,8 +7,56 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from agent_runtime.cli.commands import trace
+from agent_runtime.core.bus.commands import SessionResumeResult
 from agent_runtime.core.config import RuntimeConfig
 from agent_runtime.core.trace.record import TraceRecord
+
+
+def test_trace_continues_after_resume_without_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "trace.jsonl"
+    config = RuntimeConfig()
+    config.trace.file = str(path)
+    resumed = SessionResumeResult(
+        session_id="idle", status="waiting_for_input", event_seq=0, next_resume_token="[REDACTED]"
+    )
+    record = TraceRecord(
+        ts="2026-12-31T00:00:00Z",
+        direction="CORE→CLIENT",
+        layer="ipc",
+        kind="response",
+        data={"result": resumed.model_dump()},
+    )
+    following = record.model_copy(update={"data": {"result": {"run_id": "1234567890"}}})
+    path.write_text(
+        record.model_dump_json() + "\n" + following.model_dump_json() + "\n", encoding="utf-8"
+    )
+
+    trace.cmd_trace(None, config)
+
+    first, second = capsys.readouterr().out.splitlines()
+    assert first.endswith("run_id=null")
+    assert second.endswith("run_id=12345678")
+
+
+@pytest.mark.parametrize(
+    ("kind", "data", "expected"),
+    [
+        ("response", {"result": {"run_id": ["invalid"]}}, "run_id=?"),
+        ("response", {"result": {"status": "ok"}}, "{'status': 'ok'}"),
+        ("command", {"method": "core.ping", "params": None}, "method=core.ping"),
+        ("error", {"error": "invalid"}, "code=None"),
+        ("api_response", {"usage": []}, "out_tokens=?"),
+    ],
+)
+def test_trace_summary_handles_unexpected_payloads(
+    kind: str, data: dict[str, object], expected: str
+) -> None:
+    record = TraceRecord(
+        ts="2026-12-31T00:00:00Z", direction="CORE→CLIENT", layer="ipc", kind=kind, data=data
+    )
+    assert expected in trace._summarize(record)
 
 
 def test_trace_follow_keeps_records_appended_after_backlog(
