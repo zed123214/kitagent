@@ -184,10 +184,17 @@ class McpClient:
                 except json.JSONDecodeError:
                     log.debug("mcp: ignoring non-JSON line: %r", line[:200])
                     continue
+                if not isinstance(msg, dict):
+                    continue
                 msg_id = msg.get("id")
                 if msg_id is None:
                     # server-initiated notification，忽略
                     log.debug("mcp: received server notification: %s", msg.get("method"))
+                    continue
+                # 双方独立分配 ID，服务端请求可能与当前调用同号。
+                if "method" in msg:
+                    if isinstance(msg["method"], str) and type(msg_id) in (str, int):
+                        await self._reply_to_server_request(msg_id, msg["method"])
                     continue
                 if str(msg_id) == req_id_str:
                     if "error" in msg:
@@ -197,6 +204,15 @@ class McpClient:
                         )
                     result: dict[str, Any] = msg.get("result", {})
                     return result
+
+    async def _reply_to_server_request(self, request_id: str | int, method: str) -> None:
+        # _call 已持有连接锁，直接回包，随后继续等待原调用的响应。
+        reply: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id}
+        if method == "ping":
+            reply["result"] = {}
+        else:
+            reply["error"] = {"code": -32601, "message": "Method not found"}
+        await self._write_line(json.dumps(reply))
 
     # 发送 JSON-RPC 通知（无响应）
     async def _notify(self, method: str, params: dict[str, Any]) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from collections.abc import AsyncIterator
 from copy import deepcopy
@@ -50,6 +51,10 @@ for line in sys.stdin:
     elif method == "tools/call":
         assert initialized
         arguments = request["params"]["arguments"]
+        if arguments.pop("ping", False):
+            print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "method": "ping"}), flush=True)
+            reply = json.loads(sys.stdin.readline())
+            assert reply == {"jsonrpc": "2.0", "id": request["id"], "result": {}}
         if arguments.get("rpc_error"):
             response["error"] = {"code": -32602, "message": "invalid arguments"}
         else:
@@ -58,6 +63,33 @@ for line in sys.stdin:
         raise AssertionError(method)
     print(json.dumps(response), flush=True)
 """
+
+
+@pytest.mark.parametrize(
+    ("method", "server_id", "expected"),
+    [
+        ("ping", "1", {"result": {}}),
+        ("ping", 0, {"result": {}}),
+        ("roots/list", 1, {"error": {"code": -32601, "message": "Method not found"}}),
+    ],
+)
+async def test_list_tools_replies_to_server_requests_before_matching_response(
+    method: str, server_id: str | int, expected: dict[str, object]
+) -> None:
+    client = McpClient()
+    client._write_line = AsyncMock()
+    client._read_line = AsyncMock(
+        side_effect=[
+            json.dumps({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}),
+            json.dumps({"jsonrpc": "2.0", "method": method, "id": server_id}),
+            json.dumps({"jsonrpc": "2.0", "id": "1", "result": {"tools": [{"name": "echo"}]}}),
+        ]
+    )
+
+    assert await client.list_tools() == [McpToolDef("echo", "")]
+    request, reply = [json.loads(c.args[0]) for c in client._write_line.await_args_list]
+    assert request["method"] == "tools/list"
+    assert reply == {"jsonrpc": "2.0", "id": server_id, **expected}
 
 
 async def test_list_tools_follows_opaque_cursors_across_empty_page() -> None:
@@ -145,6 +177,14 @@ async def mcp_tool() -> AsyncIterator[McpTool]:
         yield McpTool(client, "regression", definitions[0])
     finally:
         await client.close()
+
+
+async def test_stdio_ping_with_same_id_does_not_hide_tool_error(mcp_tool: McpTool) -> None:
+    async with asyncio.timeout(5):
+        with pytest.raises(McpToolError, match="invalid arguments"):
+            await mcp_tool._client.call_tool("echo", {"ping": True, "rpc_error": True})
+        result = await mcp_tool.invoke({"content": [{"type": "text", "text": "recovered"}]})
+    assert result.content == "recovered"
 
 
 @pytest.mark.parametrize(
